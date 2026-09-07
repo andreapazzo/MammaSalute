@@ -1,6 +1,6 @@
 # 🌸 MammaSalute — PWA
 
-App mobile per monitorare **peso e pressione** durante la gravidanza, con sincronizzazione realtime su **Google Sheets**.
+App mobile per monitorare **peso, pressione e circonferenza addominale** durante la gravidanza, con sincronizzazione realtime su **Google Sheets**.
 
 ## Struttura file
 
@@ -115,10 +115,11 @@ python3 -m http.server 8080
 
 ## Funzionalità
 
-- ✅ Registrazione peso + pressione sistolica/diastolica con data
+- ✅ Registrazione peso, pressione sistolica/diastolica e circonferenza addominale con data
+- ✅ Ogni dato (peso, pressione, circonferenza) può essere raccolto singolarmente: non serve compilarli tutti insieme
 - ✅ Stepper per settimana di gestazione
 - ✅ Note opzionali per ogni rilevamento
-- ✅ Grafici andamento peso e pressione
+- ✅ Grafici andamento peso, pressione e circonferenza, con confronto rispetto all'ultima rilevazione dello stesso dato
 - ✅ Linee di soglia ipertensione (140/90 mmHg)
 - ✅ Storico completo con eliminazione
 - ✅ Sync realtime Google Sheets

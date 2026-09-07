@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MammaSalute">
-<meta name="description" content="Monitora peso e pressione durante la gravidanza con sincronizzazione Google Sheets.">
+<meta name="description" content="Monitora peso, pressione e circonferenza durante la gravidanza con sincronizzazione Google Sheets.">
 
 <title>MammaSalute 🌸</title>
 
@@ -145,8 +145,8 @@ body {
 .hero-week { color:#fff; font-size:22px; font-weight:800; margin-bottom:12px; }
 
 /* ── Stat pair ──────────────────────────────────────────────── */
-.stat-row { display:flex; gap:12px; margin-bottom:14px; }
-.stat-card { flex:1; background:var(--card); border-radius:18px; padding:14px; border:1px solid var(--border); }
+.stat-row { display:flex; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
+.stat-card { flex:1 1 140px; background:var(--card); border-radius:18px; padding:14px; border:1px solid var(--border); }
 .stat-lbl  { font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; font-weight:600; }
 .stat-val  { font-size:24px; font-weight:800; line-height:1.15; margin:5px 0 2px; }
 .stat-unit { font-size:11px; font-weight:500; color:var(--muted); }
@@ -168,6 +168,7 @@ body {
 .f-box         { border-radius:18px; padding:15px; margin-bottom:14px; }
 .f-box.mauve   { background:#C2A4B81A; border:1.5px solid #C2A4B830; }
 .f-box.sage    { background:#7EA98B1A; border:1.5px solid #7EA98B30; }
+.f-box.terra   { background:#D4826A1A; border:1.5px solid #D4826A30; }
 .f-box-title   { font-size:13px; font-weight:700; margin-bottom:12px; }
 
 .stepper { display:flex; align-items:center; gap:10px; }
@@ -316,7 +317,7 @@ const CLIENT_ID = '515219225709-50f4b06varb5b7ld8q453j6qffevs27l.apps.googleuser
 
 const SCOPES    = 'openid email profile https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file';
 const FILE_NAME = 'MammaSalute - Monitoraggio Gravidanza';
-const HEADERS   = ['Data','Settimana','Peso (kg)','Sistolica (mmHg)','Diastolica (mmHg)','Note','ID'];
+const HEADERS   = ['Data','Settimana','Peso (kg)','Sistolica (mmHg)','Diastolica (mmHg)','Note','ID','Circonferenza (cm)'];
 
 // ── State ───────────────────────────────────────────────────────
 const S = {
@@ -324,16 +325,16 @@ const S = {
   user: null,
   token: null,
   sheetId: null,
-  data: [],           // [{date,settimana,peso,sistolica,diastolica,note}]
+  data: [],           // [{date,settimana,peso,sistolica,diastolica,note,circonferenza}] — ogni campo misurato è opzionale/nullable
   chartTab: 'peso',
   form: freshForm(),
   saving: false,
 };
 
-let pesoChart = null, presChart = null;
+let pesoChart = null, presChart = null, circChart = null;
 
 function freshForm() {
-  return { date: isoToday(), settimana: 28, peso:'', sistolica:'', diastolica:'', note:'' };
+  return { date: isoToday(), settimana: 28, peso:'', sistolica:'', diastolica:'', circonferenza:'', note:'' };
 }
 
 // ── Utils ───────────────────────────────────────────────────────
@@ -349,8 +350,8 @@ function monthStr(d) {
   return new Date(d + 'T00:00:00').toLocaleDateString('it-IT', { month:'short' });
 }
 function dayNum(d) { return new Date(d + 'T00:00:00').getDate(); }
-function fmtPeso(v) { return Number(v).toFixed(1).replace('.', ','); }
-function parsePeso(v) { return parseFloat(String(v).replace(',', '.')); }
+function fmtNum(v) { return Number(v).toFixed(1).replace('.', ','); }
+function parseNum(v) { return parseFloat(String(v).replace(',', '.')); }
 
 function toast(msg, type='') {
   const el = document.getElementById('toast');
@@ -387,102 +388,6 @@ function startAuth() {
   renderAuth();
 }
 
-function signInOLD() {
-  const client = google.accounts.oauth2.initTokenClient({
-    client_id: CLIENT_ID,
-    scope: SCOPES,
-    callback: async (resp) => {
-      if (resp.error) { toast('Accesso negato: ' + resp.error, 'err'); return; }
-      S.token = resp.access_token;
-      sessionStorage.setItem('ms_tok', S.token);
-      try {
-        const u = await gFetch('https://www.googleapis.com/oauth2/v3/userinfo');
-        S.user = { name: u.given_name || u.name || 'Utente', email: u.email };
-        sessionStorage.setItem('ms_usr', JSON.stringify(S.user));
-      } catch(e) { S.user = { name: 'Utente', email:'' }; }
-      await afterAuth();
-    },
-  });
-  client.requestAccessToken({ prompt: 'select_account' });
-}
-
-function signInOLD2() {
-  const client = google.accounts.oauth2.initTokenClient({
-    client_id: CLIENT_ID,
-    scope: SCOPES,
-    callback: async (resp) => {
-      console.log("Risposta completa di Google:", resp); // <--- AGGIUNGI QUESTO LOG
-      
-      if (resp.error) { toast('Accesso negato: ' + resp.error, 'err'); return; }
-      
-      // Verifica se gli scope richiesti sono effettivamente presenti nel token rilasciato
-      if (!google.accounts.oauth2.hasGrantedAllScopes(resp, SCOPES)) {
-        toast("Attenzione: non hai autorizzato l'uso di Google Sheets!", "err");
-        return;
-      }
-
-      S.token = resp.access_token;
-      sessionStorage.setItem('ms_tok', S.token);
-      
-      try {
-        const u = await gFetch('https://www.googleapis.com/oauth2/v3/userinfo');
-        S.user = { name: u.given_name || u.name || 'Utente', email: u.email };
-        sessionStorage.setItem('ms_usr', JSON.stringify(S.user));
-      } catch(e) { 
-        console.error("Errore durante userinfo:", e);
-        S.user = { name: 'Utente', email:'' }; 
-      }
-      await afterAuth();
-    },
-  });
-  client.requestAccessToken({ prompt: 'select_account consent' });
-}
-
-function signInOLD3() {
-  const client = google.accounts.oauth2.initTokenClient({
-    client_id: CLIENT_ID,
-    scope: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file', // Forzati esplicitamente qui
-    callback: async (resp) => {
-      console.log("Risposta Google:", resp);
-      
-      if (resp.error) { 
-        toast('Accesso negato: ' + resp.error, 'err'); 
-        return; 
-      }
-
-      // DEBUG: Vediamo cosa ha autorizzato davvero l'utente
-      // Se vedi solo "openid" o "profile", significa che Google sta ignorando la richiesta di Sheets
-      alert("Scope ricevuti: " + resp.scope);
-
-      // Controllo robusto sugli scope
-      const concessoSheets = resp.scope && resp.scope.includes('auth/spreadsheets');
-      const concessoDrive = resp.scope && resp.scope.includes('auth/drive.file');
-
-      if (!concessoSheets || !concessoDrive) {
-        toast("Attenzione: Seleziona TUTTI i checkbox nella schermata di Google per far funzionare l'app!", "err");
-        // Forziamo il riavvio del flusso richiedendo il consenso totale
-        client.requestAccessToken({ prompt: 'consent', select_account: true });
-        return;
-      }
-
-      S.token = resp.access_token;
-      sessionStorage.setItem('ms_tok', S.token);
-      
-      try {
-        const u = await gFetch('https://www.googleapis.com/oauth2/v3/userinfo');
-        S.user = { name: u.given_name || u.name || 'Utente', email: u.email };
-        sessionStorage.setItem('ms_usr', JSON.stringify(S.user));
-      } catch(e) { 
-        S.user = { name: 'Utente', email:'' }; 
-      }
-      await afterAuth();
-    },
-  });
-  
-  // Richiediamo esplicitamente l'account e il consenso
-  client.requestAccessToken({ prompt: 'select_account consent' });
-}
-
 function signOut() {
   ['ms_tok','ms_usr','ms_sid'].forEach(k => sessionStorage.removeItem(k));
   Object.assign(S, { token:null, user:null, sheetId:null, data:[] });
@@ -491,96 +396,7 @@ function signOut() {
   renderAuth();
 }
 
-async function afterAuthOLD() {
-  renderLoading('Connessione a Google Sheets…');
-  try {
-    await findOrCreate();
-    await loadData();
-    showNav(true);
-    showSyncBadge(true);
-    // Shortcut ?action=add
-    if (location.search.includes('action=add')) go('add');
-    else go('home');
-  } catch(e) {
-    toast('Errore: ' + e.message, 'err');
-    renderAuth();
-  }
-}
-
-async function afterAuthOLD2() {
-  renderLoading('Connessione a Google Sheets…');
-  try {
-    console.log("Inizio findOrCreate...");
-    await findOrCreate();
-    
-    console.log("Inizio loadData...");
-    await loadData();
-    
-    showNav(true);
-    showSyncBadge(true);
-    
-    // Sintassi corretta e sicura su una riga sola
-    if (location.search.includes('action=add')) { go('add'); } else { go('home'); }
-
-  } catch(e) {
-    console.error("Errore bloccante in afterAuth:", e);
-    toast('Errore sincronizzazione: ' + e.message, 'err');
-    renderAuth();
-  }
-}
-
 // ── Google API helpers ──────────────────────────────────────────
-async function gFetchOLD(url, opts={}) {
-  const res = await fetch(url, {
-    ...opts,
-    headers: {
-      'Authorization': 'Bearer ' + S.token,
-      'Content-Type': 'application/json',
-      ...(opts.headers||{}),
-    },
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(()=>({}));
-    if (res.status === 401) { toast('Sessione scaduta, riesegui l\'accesso','err'); signOut(); }
-    throw new Error(err.error?.message || `HTTP ${res.status}`);
-  }
-  return res.json();
-}
-
-async function gFetchOLD2(url, opts={}) {
-  // Pulizia preventiva da spazi o caratteri strani
-  const cleanToken = String(S.token).trim();
-  
-  const headers = new Headers();
-  headers.append('Authorization', 'Bearer ' + cleanToken);
-  headers.append('Content-Type', 'application/json');
-  
-  // Se ci sono altri header personalizzati, li aggiungiamo senza sovrascrivere Authorization
-  if (opts.headers) {
-    Object.keys(opts.headers).forEach(k => {
-      if (k.toLowerCase() !== 'authorization') {
-        headers.append(k, opts.headers[k]);
-      }
-    });
-  }
-
-  const res = await fetch(url, {
-    ...opts,
-    headers: headers
-  });
-  
-  if (!res.ok) {
-    const err = await res.json().catch(()=>({}));
-    if (res.status === 401) { 
-      // Se fallisce subito, svuota la sessione corrotta
-      ['ms_tok','ms_usr','ms_sid'].forEach(k => sessionStorage.removeItem(k));
-      Object.assign(S, { token:null, user:null, sheetId:null, data:[] });
-    }
-    throw new Error(err.error?.message || `HTTP ${res.status}`);
-  }
-  return res.json();
-}
-
 async function gFetch(url, opts={}) {
   const headers = new Headers();
   
@@ -621,66 +437,6 @@ async function gFetch(url, opts={}) {
   return res.json();
 }
   
-async function findOrCreateOLD() {
-  if (S.sheetId) return;                     // già in sessione
-  const sid = sessionStorage.getItem('ms_sid');
-  if (sid) { S.sheetId = sid; return; }
-
-  // Cerca file esistente
-  const q   = encodeURIComponent(`name='${FILE_NAME}' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`);
-  const lst = await gFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&pageSize=1`);
-  if (lst.files?.length) {
-    S.sheetId = lst.files[0].id;
-    sessionStorage.setItem('ms_sid', S.sheetId);
-    await ensureHeaders();
-    return;
-  }
-
-  // Crea nuovo
-  const cr = await gFetch('https://sheets.googleapis.com/v4/spreadsheets', {
-    method: 'POST',
-    body: JSON.stringify({
-      properties: { title: FILE_NAME, locale: 'it_IT' },
-      sheets: [{ properties: { title: 'Rilevamenti', sheetId: 0 } }],
-    }),
-  });
-  S.sheetId = cr.spreadsheetId;
-  sessionStorage.setItem('ms_sid', S.sheetId);
-
-  // Header row + format
-  await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A1:G1?valueInputOption=RAW`,
-    { method:'PUT', body: JSON.stringify({ values:[HEADERS] }) });
-
-  await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}:batchUpdate`, {
-    method: 'POST',
-    body: JSON.stringify({ requests:[
-      { repeatCell:{
-          range:{ sheetId:0, startRowIndex:0, endRowIndex:1, startColumnIndex:0, endColumnIndex:7 },
-          cell:{ userEnteredFormat:{
-            backgroundColor:{ red:.757, green:.643, blue:.722 },
-            textFormat:{ bold:true, foregroundColor:{ red:1,green:1,blue:1 } },
-            horizontalAlignment:'CENTER',
-          }},
-          fields:'userEnteredFormat',
-      }},
-      { updateSheetProperties:{
-          properties:{ sheetId:0, gridProperties:{ frozenRowCount:1 }},
-          fields:'gridProperties.frozenRowCount',
-      }},
-      { updateDimensionProperties:{
-          range:{ sheetId:0, dimension:'COLUMNS', startIndex:0, endIndex:6 },
-          properties:{ pixelSize:130 },
-          fields:'pixelSize',
-      }},
-      { updateDimensionProperties:{
-          range:{ sheetId:0, dimension:'COLUMNS', startIndex:6, endIndex:7 },
-          properties:{ hiddenByUser:true },
-          fields:'hiddenByUser',
-      }},
-    ]})
-  });
-}
-
 function signIn() {
   const client = google.accounts.oauth2.initTokenClient({
     client_id: CLIENT_ID,
@@ -778,7 +534,7 @@ async function findOrCreate() {
   sessionStorage.setItem('ms_sid', S.sheetId);
 
   // Inserimento Header
-  await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A1:G1?valueInputOption=RAW`,
+  await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A1:H1?valueInputOption=RAW`,
     { method:'PUT', body: JSON.stringify({ values:[HEADERS] }) });
 
   // Formattazione
@@ -786,7 +542,7 @@ async function findOrCreate() {
     method: 'POST',
     body: JSON.stringify({ requests:[
       { repeatCell:{
-          range:{ sheetId:0, startRowIndex:0, endRowIndex:1, startColumnIndex:0, endColumnIndex:7 },
+          range:{ sheetId:0, startRowIndex:0, endRowIndex:1, startColumnIndex:0, endColumnIndex:8 },
           cell:{ userEnteredFormat:{
             backgroundColor:{ red:.757, green:.643, blue:.722 },
             textFormat:{ bold:true, foregroundColor:{ red:1,green:1,blue:1 } },
@@ -808,37 +564,53 @@ async function findOrCreate() {
           properties:{ hiddenByUser:true },
           fields:'hiddenByUser',
       }},
+      { updateDimensionProperties:{
+          range:{ sheetId:0, dimension:'COLUMNS', startIndex:7, endIndex:8 },
+          properties:{ pixelSize:130 },
+          fields:'pixelSize',
+      }},
     ]})
   });
 }
 
 async function ensureHeaders() {
   try {
-    const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A1:G1`);
+    const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A1:H1`);
     if (!r.values?.length) {
-      await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A1:G1?valueInputOption=RAW`,
+      await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A1:H1?valueInputOption=RAW`,
         { method:'PUT', body:JSON.stringify({ values:[HEADERS] }) });
-    } else if (r.values[0].length < 7) {
+      return;
+    }
+    const len = r.values[0].length;
+    if (len < 7) {
       // Foglio esistente creato prima dell'introduzione della colonna ID: la aggiunge
       await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!G1?valueInputOption=RAW`,
         { method:'PUT', body:JSON.stringify({ values:[['ID']] }) });
+    }
+    if (len < 8) {
+      // Foglio esistente creato prima dell'introduzione della circonferenza: la aggiunge
+      await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!H1?valueInputOption=RAW`,
+        { method:'PUT', body:JSON.stringify({ values:[['Circonferenza (cm)']] }) });
     }
   } catch(e){}
 }
 
 async function loadData() {
-  const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A2:G2000`);
+  const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A2:H2000`);
   let needsBackfill = false;
   S.data = (r.values || [])
-    .filter(row => row[0] && row[2])
+    .filter(row => row[0] && (row[2] || row[3] || row[7]))
     .map((row, i) => {
       if (!row[6]) needsBackfill = true;
       return {
         rowId: row[6] || null,
         rowIndex: i,           // posizione 0-based fra le righe dati, usata per il backfill
         date: row[0], settimana: +row[1]||0,
-        peso: parsePeso(row[2])||0, sistolica: +row[3]||0, diastolica: +row[4]||0,
+        peso:          row[2] ? (parseNum(row[2])||null) : null,
+        sistolica:     row[3] ? (+row[3]||null)          : null,
+        diastolica:    row[4] ? (+row[4]||null)          : null,
         note: row[5]||'',
+        circonferenza: row[7] ? (parseNum(row[7])||null) : null,
       };
     })
     .sort((a,b) => a.date.localeCompare(b.date));
@@ -872,8 +644,8 @@ function newRowId() {
 async function appendEntry(e) {
   const rowId = newRowId();
   await gFetch(
-    `https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A:G:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
-    { method:'POST', body:JSON.stringify({ values:[[e.date, e.settimana, e.peso, e.sistolica, e.diastolica, e.note, rowId]] }) }
+    `https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A:H:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+    { method:'POST', body:JSON.stringify({ values:[[e.date, e.settimana, e.peso??'', e.sistolica??'', e.diastolica??'', e.note, rowId, e.circonferenza??'']] }) }
   );
   return rowId;
 }
@@ -905,11 +677,28 @@ function go(screen) {
 function destroyCharts() {
   if (pesoChart) { pesoChart.destroy(); pesoChart=null; }
   if (presChart) { presChart.destroy(); presChart=null; }
+  if (circChart) { circChart.destroy(); circChart=null; }
 }
 
 // ── Render helpers ───────────────────────────────────────────────
 function html(id, markup) { document.getElementById(id).innerHTML = markup; }
-function q(sel) { return document.querySelector(sel); }
+
+// Trova, in un array ordinato per data, l'ultima entry (indice più alto) in cui
+// `field` è valorizzato — usata per gestire dati raccolti singolarmente (peso,
+// pressione, circonferenza possono essere assenti in una data rilevazione).
+function lastWithField(list, field) {
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i][field] != null) return { entry: list[i], index: i };
+  }
+  return null;
+}
+// Trova la rilevazione precedente (indice < beforeIndex) con `field` valorizzato.
+function prevWithField(list, field, beforeIndex) {
+  for (let i = beforeIndex - 1; i >= 0; i--) {
+    if (list[i][field] != null) return list[i];
+  }
+  return null;
+}
 
 // ── SCREEN: Setup ───────────────────────────────────────────────
 function renderSetupScreen() {
@@ -939,7 +728,7 @@ function renderAuth() {
     <div id="auth-wrap">
       <div class="auth-logo">🌸</div>
       <h1 class="auth-title">MammaSalute</h1>
-      <p class="auth-sub">Tieni traccia di peso e pressione<br>durante tutta la gravidanza.<br><br>I dati vengono salvati in modo sicuro<br>nel tuo <b>Google Sheets</b> personale.</p>
+      <p class="auth-sub">Tieni traccia di peso, pressione<br>e circonferenza durante tutta la gravidanza.<br><br>I dati vengono salvati in modo sicuro<br>nel tuo <b>Google Sheets</b> personale.</p>
       <button class="google-btn" onclick="signIn()" style="margin-bottom:20px">
         <svg width="20" height="20" viewBox="0 0 24 24">
           <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
@@ -977,47 +766,73 @@ function renderHome() {
       </div>`;
     stats = '';
   } else {
-    const last = d[n-1], prev = n>1?d[n-2]:null;
-    const dP  = prev ? (last.peso - prev.peso).toFixed(1) : null;
-    const dS  = prev ? last.sistolica - prev.sistolica : null;
+    const last = d[n-1];
+
+    const pesoLast = lastWithField(d, 'peso');
+    const pesoPrev = pesoLast ? prevWithField(d, 'peso', pesoLast.index) : null;
+    const dP = pesoPrev ? (pesoLast.entry.peso - pesoPrev.peso).toFixed(1) : null;
+
+    const presLast = lastWithField(d, 'sistolica');
+    const presPrev = presLast ? prevWithField(d, 'sistolica', presLast.index) : null;
+    const dS = presPrev ? presLast.entry.sistolica - presPrev.sistolica : null;
+
+    const circLast = lastWithField(d, 'circonferenza');
+    const circPrev = circLast ? prevWithField(d, 'circonferenza', circLast.index) : null;
+    const dC = circPrev ? (circLast.entry.circonferenza - circPrev.circonferenza).toFixed(1) : null;
+
+    const pills = [
+      pesoLast ? `<span class="pill" style="background:rgba(255,255,255,.2);color:#fff">${fmtNum(pesoLast.entry.peso)} kg</span>` : '',
+      presLast ? `<span class="pill" style="background:rgba(255,255,255,.2);color:#fff">${presLast.entry.sistolica}/${presLast.entry.diastolica} mmHg</span>` : '',
+      circLast ? `<span class="pill" style="background:rgba(255,255,255,.2);color:#fff">${fmtNum(circLast.entry.circonferenza)} cm</span>` : '',
+    ].join('');
+
     hero = `
       <div class="hero">
         <div class="hero-sub">Bentornata, ${name} 👋</div>
         <div class="hero-week">Settimana ${last.settimana}</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-          <span class="pill" style="background:rgba(255,255,255,.2);color:#fff">${fmtPeso(last.peso)} kg</span>
-          <span class="pill" style="background:rgba(255,255,255,.2);color:#fff">${last.sistolica}/${last.diastolica} mmHg</span>
-        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${pills}</div>
         <p style="color:rgba(255,255,255,.6);font-size:12px">Ultimo: ${fmtDate(last.date)}</p>
       </div>`;
     stats = `
       <div class="stat-row">
         <div class="stat-card">
           <div class="stat-lbl">Peso</div>
-          <div class="stat-val" style="color:var(--mauve-dk)">${fmtPeso(last.peso)}<span class="stat-unit"> kg</span></div>
-          <div class="stat-sub">${dP!==null?(+dP>0?'+':'')+dP+' kg dalla scorsa':'Primo rilevamento'}</div>
+          <div class="stat-val" style="color:var(--mauve-dk)">${pesoLast?fmtNum(pesoLast.entry.peso):'–'}<span class="stat-unit"> kg</span></div>
+          <div class="stat-sub">${dP!==null?(+dP>0?'+':'')+dP+' kg dalla scorsa':(pesoLast?'Primo rilevamento':'Nessun dato')}</div>
         </div>
         <div class="stat-card">
           <div class="stat-lbl">Pressione</div>
-          <div class="stat-val" style="color:var(--sage-dk)">${last.sistolica}<span style="font-size:15px;color:var(--muted)">/${last.diastolica}</span><span class="stat-unit"> mmHg</span></div>
-          <div class="stat-sub">${dS!==null?(dS>0?'+':'')+dS+' mmHg sist.':'Primo rilevamento'}</div>
+          <div class="stat-val" style="color:var(--sage-dk)">${presLast?presLast.entry.sistolica+'<span style="font-size:15px;color:var(--muted)">/'+presLast.entry.diastolica+'</span>':'–'}<span class="stat-unit"> mmHg</span></div>
+          <div class="stat-sub">${dS!==null?(dS>0?'+':'')+dS+' mmHg sist.':(presLast?'Primo rilevamento':'Nessun dato')}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-lbl">Circonferenza</div>
+          <div class="stat-val" style="color:var(--terra-dk)">${circLast?fmtNum(circLast.entry.circonferenza):'–'}<span class="stat-unit"> cm</span></div>
+          <div class="stat-sub">${dC!==null?(+dC>0?'+':'')+dC+' cm dalla scorsa':(circLast?'Primo rilevamento':'Nessun dato')}</div>
         </div>
       </div>`;
   }
 
   recent = n===0
     ? `<div class="empty"><div class="ei">📋</div><p>Aggiungi il primo rilevamento<br>premendo il pulsante qui sopra.</p></div>`
-    : [...d].reverse().slice(0,5).map((r,i) => `
+    : [...d].reverse().slice(0,5).map((r,i) => {
+        const parts = [
+          r.peso!=null ? fmtNum(r.peso)+' kg' : '',
+          r.sistolica!=null ? `<span style="color:var(--sage-dk)">${r.sistolica}/${r.diastolica} mmHg</span>` : '',
+          r.circonferenza!=null ? `<span style="color:var(--terra-dk)">${fmtNum(r.circonferenza)} cm</span>` : '',
+        ].filter(Boolean).join(' &nbsp;·&nbsp; ');
+        return `
         <div class="h-item">
           <div class="date-sq ${i===0?'first':''}">
             <span class="mo">${monthStr(r.date)}</span>
             <span class="dy">${dayNum(r.date)}</span>
           </div>
           <div style="flex:1">
-            <div style="font-size:13px;font-weight:700;color:var(--ink)">${fmtPeso(r.peso)} kg &nbsp;·&nbsp; <span style="color:var(--sage-dk)">${r.sistolica}/${r.diastolica} mmHg</span></div>
+            <div style="font-size:13px;font-weight:700;color:var(--ink)">${parts}</div>
             <div style="font-size:11px;color:var(--muted)">Settimana ${r.settimana}${r.note?' · '+r.note:''}</div>
           </div>
-        </div>`).join('');
+        </div>`;
+      }).join('');
 
   html('content', `
     ${hero}
@@ -1056,6 +871,10 @@ function renderAdd() {
       </div>
     </div>
 
+    <div class="alert info" style="margin-bottom:14px">
+      💡 Compila anche un solo dato per volta: peso, pressione e circonferenza sono indipendenti tra loro.
+    </div>
+
     <div class="f-box mauve">
       <div class="f-box-title" style="color:var(--mauve-dk)">⚖️ Peso corporeo</div>
       <div class="field" style="margin-bottom:0">
@@ -1073,6 +892,14 @@ function renderAdd() {
       <div class="field" style="margin-bottom:0">
         <label class="f-label">Diastolica (mmHg)</label>
         <input type="number" inputmode="numeric" class="f-input" id="f-dias" placeholder="es. 80" value="${f.diastolica}">
+      </div>
+    </div>
+
+    <div class="f-box terra">
+      <div class="f-box-title" style="color:var(--terra-dk)">📏 Circonferenza addominale</div>
+      <div class="field" style="margin-bottom:0">
+        <label class="f-label">Circonferenza (cm)</label>
+        <input type="text" inputmode="decimal" class="f-input" id="f-circ" placeholder="es. 92,5" value="${f.circonferenza}">
       </div>
     </div>
 
@@ -1101,23 +928,36 @@ function cancelAdd() {
 
 async function saveEntry() {
   if (S.saving) return;
-  const date = document.getElementById('f-date')?.value;
-  const peso = parsePeso(document.getElementById('f-peso')?.value);
-  const sist = parseInt(document.getElementById('f-sist')?.value);
-  const dias = parseInt(document.getElementById('f-dias')?.value);
-  const note = document.getElementById('f-note')?.value?.trim() || '';
+  const date    = document.getElementById('f-date')?.value;
+  const pesoRaw = document.getElementById('f-peso')?.value?.trim();
+  const sistRaw = document.getElementById('f-sist')?.value?.trim();
+  const diasRaw = document.getElementById('f-dias')?.value?.trim();
+  const circRaw = document.getElementById('f-circ')?.value?.trim();
+  const note    = document.getElementById('f-note')?.value?.trim() || '';
 
-  if (!date)        { toast('Inserisci la data','err'); return; }
-  if (!peso||isNaN(peso)) { toast('Inserisci il peso','err'); return; }
-  if (!sist||isNaN(sist)) { toast('Inserisci la sistolica','err'); return; }
-  if (!dias||isNaN(dias)) { toast('Inserisci la diastolica','err'); return; }
+  if (!date) { toast('Inserisci la data','err'); return; }
+
+  const peso = pesoRaw ? parseNum(pesoRaw) : null;
+  if (pesoRaw && isNaN(peso)) { toast('Peso non valido','err'); return; }
+
+  if (!!sistRaw !== !!diasRaw) { toast('Inserisci sia sistolica che diastolica','err'); return; }
+  const sist = sistRaw ? parseInt(sistRaw) : null;
+  const dias = diasRaw ? parseInt(diasRaw) : null;
+  if (sistRaw && (isNaN(sist) || isNaN(dias))) { toast('Pressione non valida','err'); return; }
+
+  const circ = circRaw ? parseNum(circRaw) : null;
+  if (circRaw && isNaN(circ)) { toast('Circonferenza non valida','err'); return; }
+
+  if (peso==null && sist==null && circ==null) {
+    toast('Inserisci almeno un dato: peso, pressione o circonferenza','err'); return;
+  }
 
   S.saving = true;
   const btn = document.getElementById('save-btn');
   if (btn) { btn.disabled=true; btn.innerHTML='<span class="spin"></span>'; }
 
   try {
-    const entry = { date, settimana: S.form.settimana, peso, sistolica:sist, diastolica:dias, note };
+    const entry = { date, settimana: S.form.settimana, peso, sistolica:sist, diastolica:dias, circonferenza:circ, note };
     entry.rowId = await appendEntry(entry);
     S.data.push(entry);
     S.data.sort((a,b)=> a.date===b.date ? 0 : a.date.localeCompare(b.date));
@@ -1134,76 +974,122 @@ async function saveEntry() {
 }
 
 // ── SCREEN: Charts ──────────────────────────────────────────────
+const CHART_TABS = ['peso','pressione','circonferenza'];
+
 function renderCharts() {
   const d = S.data;
-  if (d.length < 2) {
+  const pesoD = d.filter(r=>r.peso!=null);
+  const presD = d.filter(r=>r.sistolica!=null);
+  const circD = d.filter(r=>r.circonferenza!=null);
+  const enough = { peso: pesoD.length>=2, pressione: presD.length>=2, circonferenza: circD.length>=2 };
+
+  if (!enough.peso && !enough.pressione && !enough.circonferenza) {
     html('content', `
       <div style="font-size:20px;font-weight:800;color:var(--ink);margin-bottom:18px">Andamento</div>
-      <div class="empty"><div class="ei">📈</div><p>Servono almeno 2 rilevamenti<br>per visualizzare i grafici.</p></div>`);
+      <div class="empty"><div class="ei">📈</div><p>Servono almeno 2 rilevamenti dello stesso dato<br>per visualizzare un grafico.</p></div>`);
     return;
   }
-
-  const labels  = d.map(r=>fmtShort(r.date));
-  const pesoV   = d.map(r=>r.peso);
-  const sistV   = d.map(r=>r.sistolica);
-  const diasV   = d.map(r=>r.diastolica);
-  const last    = d[d.length-1], first = d[0];
-  const dP      = (last.peso - first.peso).toFixed(1);
-  const okPress = last.sistolica < 140 && last.diastolica < 90;
+  if (!enough[S.chartTab]) {
+    S.chartTab = CHART_TABS.find(t=>enough[t]);
+  }
 
   html('content', `
     <div style="font-size:20px;font-weight:800;color:var(--ink);margin-bottom:16px">Andamento</div>
 
     <div class="tabs">
-      <button class="tab-btn ${S.chartTab==='peso'?'active':''}"      onclick="switchTab('peso')">⚖️ Peso</button>
-      <button class="tab-btn ${S.chartTab==='pressione'?'active':''}" onclick="switchTab('pressione')">💉 Pressione</button>
+      <button class="tab-btn ${S.chartTab==='peso'?'active':''}"          onclick="switchTab('peso')">⚖️ Peso</button>
+      <button class="tab-btn ${S.chartTab==='pressione'?'active':''}"     onclick="switchTab('pressione')">💉 Pressione</button>
+      <button class="tab-btn ${S.chartTab==='circonferenza'?'active':''}" onclick="switchTab('circonferenza')">📏 Circonf.</button>
     </div>
 
-    <div id="section-peso" style="display:${S.chartTab==='peso'?'block':'none'}">
-      <div class="chart-card">
-        <div class="chart-ttl">Andamento peso (kg)</div>
-        <canvas id="c-peso" height="210"></canvas>
-      </div>
-      <div class="sum-grid">
-        <div class="sum-item"><div class="sum-lbl">Inizio</div><div class="sum-val" style="color:var(--mauve-dk)">${fmtPeso(first.peso)} kg</div></div>
-        <div class="sum-item"><div class="sum-lbl">Attuale</div><div class="sum-val" style="color:var(--mauve-dk)">${fmtPeso(last.peso)} kg</div></div>
-        <div class="sum-item"><div class="sum-lbl">Variazione</div><div class="sum-val" style="color:var(--terra)">${+dP>0?'+':''}${dP} kg</div></div>
+    <div id="section-peso" style="display:${S.chartTab==='peso'?'block':'none'}">${pesoSectionHtml(pesoD)}</div>
+    <div id="section-pressione" style="display:${S.chartTab==='pressione'?'block':'none'}">${pressioneSectionHtml(presD)}</div>
+    <div id="section-circonferenza" style="display:${S.chartTab==='circonferenza'?'block':'none'}">${circSectionHtml(circD)}</div>`);
+
+  buildTabChart(S.chartTab, pesoD, presD, circD);
+}
+
+function pesoSectionHtml(data) {
+  if (data.length < 2) {
+    return `<div class="empty"><div class="ei">⚖️</div><p>Servono almeno 2 rilevamenti di peso<br>per visualizzare il grafico.</p></div>`;
+  }
+  const first = data[0], last = data[data.length-1];
+  const dP = (last.peso - first.peso).toFixed(1);
+  return `
+    <div class="chart-card">
+      <div class="chart-ttl">Andamento peso (kg)</div>
+      <canvas id="c-peso" height="210"></canvas>
+    </div>
+    <div class="sum-grid">
+      <div class="sum-item"><div class="sum-lbl">Inizio</div><div class="sum-val" style="color:var(--mauve-dk)">${fmtNum(first.peso)} kg</div></div>
+      <div class="sum-item"><div class="sum-lbl">Attuale</div><div class="sum-val" style="color:var(--mauve-dk)">${fmtNum(last.peso)} kg</div></div>
+      <div class="sum-item"><div class="sum-lbl">Variazione</div><div class="sum-val" style="color:var(--terra)">${+dP>0?'+':''}${dP} kg</div></div>
+    </div>`;
+}
+
+function pressioneSectionHtml(data) {
+  if (data.length < 2) {
+    return `<div class="empty"><div class="ei">💉</div><p>Servono almeno 2 rilevamenti di pressione<br>per visualizzare il grafico.</p></div>`;
+  }
+  const last = data[data.length-1];
+  const okPress = last.sistolica < 140 && last.diastolica < 90;
+  return `
+    <div class="chart-card">
+      <div class="chart-ttl">Pressione arteriosa (mmHg)</div>
+      <canvas id="c-press" height="220"></canvas>
+      <div class="legend">
+        <div class="leg-item"><div class="leg-dot" style="background:var(--sage-dk)"></div>Sistolica</div>
+        <div class="leg-item"><div class="leg-dot" style="background:var(--mauve)"></div>Diastolica</div>
+        <div class="leg-item"><div class="leg-dot" style="background:var(--terra);border-radius:2px;width:14px;height:3px"></div>Soglia</div>
       </div>
     </div>
+    <div class="alert ${okPress?'ok':'bad'}">
+      ${okPress
+        ? '✓ Pressione attuale '+last.sistolica+'/'+last.diastolica+' mmHg — nei valori normali per la gravidanza.'
+        : '⚠️ Pressione attuale '+last.sistolica+'/'+last.diastolica+' mmHg — supera i valori soglia (140/90). Consulta il tuo medico.'}
+    </div>`;
+}
 
-    <div id="section-pressione" style="display:${S.chartTab==='pressione'?'block':'none'}">
-      <div class="chart-card">
-        <div class="chart-ttl">Pressione arteriosa (mmHg)</div>
-        <canvas id="c-press" height="220"></canvas>
-        <div class="legend">
-          <div class="leg-item"><div class="leg-dot" style="background:var(--sage-dk)"></div>Sistolica</div>
-          <div class="leg-item"><div class="leg-dot" style="background:var(--mauve)"></div>Diastolica</div>
-          <div class="leg-item"><div class="leg-dot" style="background:var(--terra);border-radius:2px;width:14px;height:3px"></div>Soglia</div>
-        </div>
-      </div>
-      <div class="alert ${okPress?'ok':'bad'}">
-        ${okPress
-          ? '✓ Pressione attuale '+last.sistolica+'/'+last.diastolica+' mmHg — nei valori normali per la gravidanza.'
-          : '⚠️ Pressione attuale '+last.sistolica+'/'+last.diastolica+' mmHg — supera i valori soglia (140/90). Consulta il tuo medico.'}
-      </div>
-    </div>`);
+function circSectionHtml(data) {
+  if (data.length < 2) {
+    return `<div class="empty"><div class="ei">📏</div><p>Servono almeno 2 rilevamenti di circonferenza<br>per visualizzare il grafico.</p></div>`;
+  }
+  const first = data[0], last = data[data.length-1];
+  const dC = (last.circonferenza - first.circonferenza).toFixed(1);
+  return `
+    <div class="chart-card">
+      <div class="chart-ttl">Circonferenza addominale (cm)</div>
+      <canvas id="c-circ" height="210"></canvas>
+    </div>
+    <div class="sum-grid">
+      <div class="sum-item"><div class="sum-lbl">Inizio</div><div class="sum-val" style="color:var(--terra-dk)">${fmtNum(first.circonferenza)} cm</div></div>
+      <div class="sum-item"><div class="sum-lbl">Attuale</div><div class="sum-val" style="color:var(--terra-dk)">${fmtNum(last.circonferenza)} cm</div></div>
+      <div class="sum-item"><div class="sum-lbl">Variazione</div><div class="sum-val" style="color:var(--terra)">${+dC>0?'+':''}${dC} cm</div></div>
+    </div>`;
+}
 
-  if (S.chartTab==='peso')      buildPesoChart(labels, pesoV);
-  else                          buildPressChart(labels, sistV, diasV);
+function buildTabChart(tab, pesoD, presD, circD) {
+  if (tab==='peso' && pesoD.length>=2) {
+    buildPesoChart(pesoD.map(r=>fmtShort(r.date)), pesoD.map(r=>r.peso));
+  } else if (tab==='pressione' && presD.length>=2) {
+    buildPressChart(presD.map(r=>fmtShort(r.date)), presD.map(r=>r.sistolica), presD.map(r=>r.diastolica));
+  } else if (tab==='circonferenza' && circD.length>=2) {
+    buildCircChart(circD.map(r=>fmtShort(r.date)), circD.map(r=>r.circonferenza));
+  }
 }
 
 function switchTab(tab) {
   S.chartTab = tab;
   destroyCharts();
   document.querySelectorAll('.tab-btn').forEach((b,i)=>{
-    b.className='tab-btn'+(i===(tab==='peso'?0:1)?' active':'');
+    b.className='tab-btn'+(CHART_TABS[i]===tab?' active':'');
   });
-  document.getElementById('section-peso').style.display      = tab==='peso'?'block':'none';
-  document.getElementById('section-pressione').style.display = tab==='pressione'?'block':'none';
-  const d=S.data;
-  const labels=d.map(r=>fmtShort(r.date));
-  if(tab==='peso') buildPesoChart(labels, d.map(r=>r.peso));
-  else             buildPressChart(labels, d.map(r=>r.sistolica), d.map(r=>r.diastolica));
+  CHART_TABS.forEach(t=>{
+    const el = document.getElementById('section-'+t);
+    if (el) el.style.display = t===tab ? 'block' : 'none';
+  });
+  const d = S.data;
+  buildTabChart(tab, d.filter(r=>r.peso!=null), d.filter(r=>r.sistolica!=null), d.filter(r=>r.circonferenza!=null));
 }
 
 const chartBase = {
@@ -1225,7 +1111,7 @@ function buildPesoChart(labels, vals) {
       borderWidth:2.5, tension:.35, fill:true,
       pointBackgroundColor:'#8D6B84', pointBorderColor:'#fff', pointBorderWidth:2, pointRadius:5,
     }]},
-    options:{ ...chartBase, plugins:{ ...chartBase.plugins, tooltip:{callbacks:{label:c=>fmtPeso(c.parsed.y)+' kg'}}},
+    options:{ ...chartBase, plugins:{ ...chartBase.plugins, tooltip:{callbacks:{label:c=>fmtNum(c.parsed.y)+' kg'}}},
       scales:{ ...chartBase.scales, y:{ ...chartBase.scales.y, ticks:{...chartBase.scales.y.ticks, callback:v=>v+' kg'}}}},
   });
 }
@@ -1249,6 +1135,21 @@ function buildPressChart(labels, sist, dias) {
   });
 }
 
+function buildCircChart(labels, vals) {
+  const ctx = document.getElementById('c-circ'); if(!ctx) return;
+  circChart = new Chart(ctx, {
+    type:'line',
+    data:{ labels, datasets:[{
+      label:'Circonferenza (cm)', data:vals,
+      borderColor:'#C4603E', backgroundColor:'#D4826A20',
+      borderWidth:2.5, tension:.35, fill:true,
+      pointBackgroundColor:'#C4603E', pointBorderColor:'#fff', pointBorderWidth:2, pointRadius:5,
+    }]},
+    options:{ ...chartBase, plugins:{ ...chartBase.plugins, tooltip:{callbacks:{label:c=>fmtNum(c.parsed.y)+' cm'}}},
+      scales:{ ...chartBase.scales, y:{ ...chartBase.scales.y, ticks:{...chartBase.scales.y.ticks, callback:v=>v+' cm'}}}},
+  });
+}
+
 // ── SCREEN: History ─────────────────────────────────────────────
 function renderHistory() {
   const d = [...S.data].reverse();
@@ -1259,7 +1160,13 @@ function renderHistory() {
     return;
   }
 
-  const rows = d.map((r,i)=>`
+  const rows = d.map((r,i)=>{
+    const parts = [
+      r.peso!=null ? fmtNum(r.peso)+' kg' : '',
+      r.sistolica!=null ? `<span style="color:var(--sage-dk)">${r.sistolica}/${r.diastolica} mmHg</span>` : '',
+      r.circonferenza!=null ? `<span style="color:var(--terra-dk)">${fmtNum(r.circonferenza)} cm</span>` : '',
+    ].filter(Boolean).join(' <span style="color:var(--muted);font-weight:400">·</span> ');
+    return `
     <div class="h-item">
       <div class="date-sq ${i===0?'first':''}">
         <span class="mo">${monthStr(r.date)}</span>
@@ -1270,11 +1177,12 @@ function renderHistory() {
           <span style="font-size:11px;font-weight:600;color:var(--muted)">Sett. ${r.settimana}</span>
           ${i===0?'<span class="pill" style="background:#C2A4B820;color:var(--mauve-dk)">Ultimo</span>':''}
         </div>
-        <div style="font-size:14px;font-weight:700;color:var(--ink)">${fmtPeso(r.peso)} kg <span style="color:var(--muted);font-weight:400">·</span> <span style="color:var(--sage-dk)">${r.sistolica}/${r.diastolica} mmHg</span></div>
+        <div style="font-size:14px;font-weight:700;color:var(--ink)">${parts||'<span style="color:var(--muted);font-weight:400">Nessun dato</span>'}</div>
         ${r.note?`<div style="font-size:11px;color:var(--muted);margin-top:2px">📝 ${r.note}</div>`:''}
       </div>
       <button class="del-btn" onclick="askDelete('${r.rowId}','${fmtDate(r.date)}')">🗑</button>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 
   html('content', `
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
