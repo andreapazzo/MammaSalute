@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v2'; // <-- Incrementato a v2 per spazzare via il vecchio Hello World
+const CACHE_NAME = 'mammasalute-v3'; // v3: sessione persistente in localStorage
 const STATIC_ASSETS = [
   './',
   'index.html',

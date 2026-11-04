@@ -1,6 +1,37 @@
-# 🌸 MammaSalute — PWA
+# 🌸 MammaSalute
 
 App mobile per monitorare **peso, pressione e circonferenza addominale** durante la gravidanza, con sincronizzazione realtime su **Google Sheets**.
+
+Nessun server, nessun account da creare: si accede con Google e i dati restano in un foglio di calcolo nel **tuo** Google Drive. Si installa sul telefono come una normale app (PWA).
+
+## Schermate
+
+> Le schermate mostrano dati di esempio.
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="screenshots/01-login.png" width="240" alt="Schermata di accesso"><br><b>Accesso con Google</b><br><sub>Un tap e sei dentro: il foglio Sheets viene creato in automatico.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/02-home.png" width="240" alt="Home"><br><b>Home</b><br><sub>Settimana di gestazione, ultimi valori e variazione rispetto alla misura precedente.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/03-nuovo-rilevamento.png" width="240" alt="Nuovo rilevamento"><br><b>Nuovo rilevamento</b><br><sub>Peso, pressione e circonferenza sono indipendenti: compili solo quello che hai misurato.</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="screenshots/04-grafico-peso.png" width="240" alt="Grafico peso"><br><b>Andamento del peso</b><br><sub>Valore iniziale, attuale e variazione complessiva.</sub></td>
+    <td align="center"><img src="screenshots/05-grafico-pressione.png" width="240" alt="Grafico pressione"><br><b>Pressione arteriosa</b><br><sub>Sistolica e diastolica con le soglie di ipertensione (140/90 mmHg).</sub></td>
+    <td align="center"><img src="screenshots/06-grafico-circonferenza.png" width="240" alt="Grafico circonferenza"><br><b>Circonferenza addominale</b><br><sub>La crescita della pancia settimana dopo settimana.</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="screenshots/07-storico.png" width="240" alt="Storico"><br><b>Storico</b><br><sub>Tutti i rilevamenti con le note, eliminabili singolarmente.</sub></td>
+    <td colspan="2" valign="middle">
+      <b>In breve</b>
+      <ul>
+        <li>📱 Installabile su Android come app, con icona in home</li>
+        <li>📊 Dati salvati in tempo reale su Google Sheets, esportabili e condivisibili col medico</li>
+        <li>🔒 Ogni utente ha il proprio file: l'app non vede nient'altro del tuo Drive</li>
+        <li>🆓 Gratuita, open source, senza pubblicità né backend</li>
+      </ul>
+    </td>
+  </tr>
+</table>
 
 ## Struttura file
 
@@ -19,7 +50,8 @@ mammasalute/
 │   ├── icon-384x384.png
 │   └── icon-512x512.png
 └── screenshots/
-    └── screenshot-portrait.png
+    ├── screenshot-portrait.png   ← usata dal manifest PWA
+    └── 01-login.png … 07-storico.png   ← schermate del README
 ```
 
 ---

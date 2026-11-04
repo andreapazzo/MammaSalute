@@ -36,11 +36,13 @@ bottom. It's ~1260 lines, no modules, no framework — just a hand-rolled SPA ro
 - **Router** — `go(screen)` sets `S.screen`, tears down Chart.js instances (`destroyCharts()`), and dispatches
   to one of the `render*` functions (`renderHome`, `renderAdd`, `renderCharts`, `renderHistory`). Add a new
   screen by adding a `render*` function and wiring it into the `render` map in `go()`.
-- **Auth flow** — `startAuth()` restores a session from `sessionStorage` (`ms_tok`/`ms_usr`/`ms_sid`) or shows
-  `renderAuth()`. `signIn()` uses `google.accounts.oauth2.initTokenClient` to get an access token, then
+- **Auth flow** — `startAuth()` restores a session from `localStorage` (`ms_tok`/`ms_tok_exp`/`ms_usr`/`ms_sid`,
+  via the `LS` helper) if the token hasn't expired, otherwise shows `renderAuth()` — which, when the user is
+  already known, is a one-tap "Continua" that calls `requestAccessToken({prompt:'', login_hint})`. A 401 calls
+  `sessionExpired()` (drops only the token, keeps user/sheet). Only `signOut()` clears everything. `signIn()` uses `google.accounts.oauth2.initTokenClient` to get an access token, then
   `afterAuth()` calls `findOrCreate()` (locates or creates the user's "MammaSalute - Monitoraggio Gravidanza"
-  spreadsheet via the Drive API, then Sheets API) followed by `loadData()`. Auth state is per-`sessionStorage`
-  (not persisted across browser restarts by design).
+  spreadsheet via the Drive API, then Sheets API) followed by `loadData()`. The Google access token (implicit flow,
+  no refresh token, no backend) lives ~1h; past that the user re-enters with one tap.
 - **Data model** — one row per measurement in a sheet named `Rilevamenti`, columns defined by `HEADERS`
   (`Data, Settimana, Peso, Sistolica, Diastolica, Note, ID, Circonferenza`). Peso/pressione/circonferenza are
   each independently nullable — a single check-in can record just one of the three metrics. Column `G` (`ID`)

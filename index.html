@@ -372,28 +372,67 @@ function showNav(v) { document.getElementById('bottomnav').style.display = v?'bl
 function showSyncBadge(v) { document.getElementById('sync-badge').style.display = v?'flex':'none'; }
 
 // ── Google Auth ─────────────────────────────────────────────────
+// Sessione persistente in localStorage: sopravvive alla chiusura dell'app fino a logout.
+// Il token Google (flusso implicito) dura ~1h: alla scadenza teniamo utente e foglio,
+// così il rientro è un solo tap senza scelta account né consenso.
+const LS = {
+  get(k)    { try { return localStorage.getItem(k); } catch(e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch(e) {} },
+  del(...ks){ ks.forEach(k => { try { localStorage.removeItem(k); } catch(e) {} }); },
+};
+
+function saveToken(tok, expiresIn) {
+  S.token = tok;
+  LS.set('ms_tok', tok);
+  LS.set('ms_tok_exp', String(Date.now() + (Number(expiresIn) || 3600) * 1000));
+}
+
+function clearToken() {
+  S.token = null;
+  LS.del('ms_tok', 'ms_tok_exp');
+}
+
+function tokenValid() {
+  const exp = Number(LS.get('ms_tok_exp') || 0);
+  return !!LS.get('ms_tok') && exp - 60000 > Date.now();
+}
+
 function startAuth() {
   if (CLIENT_ID.startsWith('IL_TUO')) { renderSetupScreen(); return; }
-  // Ripristina sessione salvata
-  const tok  = sessionStorage.getItem('ms_tok');
-  const user = sessionStorage.getItem('ms_usr');
-  const sid  = sessionStorage.getItem('ms_sid');
-  if (tok) {
-    S.token   = tok;
-    S.user    = user ? JSON.parse(user) : null;
-    S.sheetId = sid || null;
+  // Pulisce eventuali residui della vecchia sessione in sessionStorage
+  ['ms_tok','ms_usr','ms_sid'].forEach(k => { try { sessionStorage.removeItem(k); } catch(e) {} });
+
+  const user = LS.get('ms_usr');
+  S.user    = user ? JSON.parse(user) : null;
+  S.sheetId = LS.get('ms_sid') || null;
+
+  if (tokenValid()) {
+    S.token = LS.get('ms_tok');
     afterAuth();
     return;
   }
+  clearToken();
   renderAuth();
 }
 
 function signOut() {
-  ['ms_tok','ms_usr','ms_sid'].forEach(k => sessionStorage.removeItem(k));
+  const tok = S.token;
+  if (tok && window.google?.accounts?.oauth2) {
+    try { google.accounts.oauth2.revoke(tok, () => {}); } catch(e) {}
+  }
+  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid');
   Object.assign(S, { token:null, user:null, sheetId:null, data:[] });
   showNav(false);
   showSyncBadge(false);
   renderAuth();
+}
+
+// Token scaduto durante l'uso: torna alla schermata di rientro (1 tap)
+function sessionExpired() {
+  clearToken();
+  showSyncBadge(false);
+  renderAuth();
+  toast('Sessione scaduta, tocca "Continua" per riprendere', 'err');
 }
 
 // ── Google API helpers ──────────────────────────────────────────
@@ -426,9 +465,9 @@ async function gFetch(url, opts={}) {
     } catch(e) {}
     
     // Se c'è un reale problema di autenticazione (es. sessione revocata), puliamo lo stato
+    // Manteniamo utente e foglio per permettere il rientro con un tap.
     if (res.status === 401) {
-      ['ms_tok','ms_usr','ms_sid'].forEach(k => sessionStorage.removeItem(k));
-      Object.assign(S, { token:null, user:null, sheetId:null, data:[] });
+      setTimeout(sessionExpired, 0);
     }
     
     throw new Error(errMsg);
@@ -455,25 +494,38 @@ function signIn() {
         return;
       }
 
-      // Salviamo in modo sicuro nello stato globale e nella sessione
-      S.token = resp.access_token;
-      sessionStorage.setItem('ms_tok', S.token);
-      
+      // Salviamo token + scadenza in localStorage (persistente fino a logout)
+      saveToken(resp.access_token, resp.expires_in);
+
+      const prevEmail = S.user?.email || '';
       try {
         const u = await gFetch('https://www.googleapis.com/oauth2/v3/userinfo');
         S.user = { name: u.given_name || u.name || 'Utente', email: u.email };
-        sessionStorage.setItem('ms_usr', JSON.stringify(S.user));
-      } catch(e) { 
+      } catch(e) {
         console.warn("Userinfo fallito o non critico:", e.message);
-        S.user = { name: 'Utente', email:'' }; 
+        S.user = S.user || { name: 'Utente', email:'' };
       }
-      
+      // Account diverso dal precedente: il foglio memorizzato non è suo
+      if (prevEmail && S.user.email && prevEmail !== S.user.email) {
+        S.sheetId = null;
+        LS.del('ms_sid');
+      }
+      LS.set('ms_usr', JSON.stringify(S.user));
+
       // Passiamo esplicitamente il token appena ottenuto per blindare la sequenza
       await afterAuth(resp.access_token);
     },
   });
-  
-  client.requestAccessToken({ prompt: 'select_account consent' });
+
+  // Utente già noto: niente scelta account né consenso, solo un popup lampo.
+  const known = S.user?.email;
+  client.requestAccessToken(known ? { prompt: '', login_hint: known } : { prompt: 'select_account' });
+}
+
+function switchAccount() {
+  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid');
+  Object.assign(S, { token:null, user:null, sheetId:null, data:[] });
+  signIn();
 }
 
 async function afterAuth(forcedToken) {
@@ -504,7 +556,7 @@ async function afterAuth(forcedToken) {
 
 async function findOrCreate() {
   if (S.sheetId) return;
-  const sid = sessionStorage.getItem('ms_sid');
+  const sid = LS.get('ms_sid');
   if (sid) { S.sheetId = sid; return; }
 
   // Cerca file esistente
@@ -516,7 +568,7 @@ async function findOrCreate() {
 
   if (lst.files?.length) {
     S.sheetId = lst.files[0].id;
-    sessionStorage.setItem('ms_sid', S.sheetId);
+    LS.set('ms_sid', S.sheetId);
     await ensureHeaders();
     return;
   }
@@ -531,7 +583,7 @@ async function findOrCreate() {
     }),
   });
   S.sheetId = cr.spreadsheetId;
-  sessionStorage.setItem('ms_sid', S.sheetId);
+  LS.set('ms_sid', S.sheetId);
 
   // Inserimento Header
   await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A1:H1?valueInputOption=RAW`,
@@ -724,11 +776,21 @@ function renderSetupScreen() {
 // ── SCREEN: Auth ────────────────────────────────────────────────
 function renderAuth() {
   showNav(false);
+  const known = S.user?.email ? S.user : null;
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const sub = known
+    ? `Bentornata, <b>${esc(known.name)}</b>!<br>Tocca per riprendere da dove eri rimasta.`
+    : `Tieni traccia di peso, pressione<br>e circonferenza durante tutta la gravidanza.<br><br>I dati vengono salvati in modo sicuro<br>nel tuo <b>Google Sheets</b> personale.`;
+  const other = known
+    ? `<button onclick="switchAccount()" style="background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;padding:8px;margin:-12px 0 12px">
+         Non sei ${esc(known.email)}? Usa un altro account
+       </button>`
+    : '';
   html('content', `
     <div id="auth-wrap">
       <div class="auth-logo">🌸</div>
       <h1 class="auth-title">MammaSalute</h1>
-      <p class="auth-sub">Tieni traccia di peso, pressione<br>e circonferenza durante tutta la gravidanza.<br><br>I dati vengono salvati in modo sicuro<br>nel tuo <b>Google Sheets</b> personale.</p>
+      <p class="auth-sub">${sub}</p>
       <button class="google-btn" onclick="signIn()" style="margin-bottom:20px">
         <svg width="20" height="20" viewBox="0 0 24 24">
           <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
@@ -736,8 +798,9 @@ function renderAuth() {
           <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
           <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
         </svg>
-        Accedi con Google
+        ${known ? 'Continua con Google' : 'Accedi con Google'}
       </button>
+      ${other}
       <div class="info-box">
         <p>🔒 Accesso sicuro OAuth 2.0<br>📊 File creato automaticamente nel tuo Drive<br>🚫 Non accediamo ad altri tuoi file</p>
       </div>
