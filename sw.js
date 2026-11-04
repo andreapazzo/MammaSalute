@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v3'; // v3: sessione persistente in localStorage
+const CACHE_NAME = 'mammasalute-v4'; // v4: cronometro contrazioni
 const STATIC_ASSETS = [
   './',
   'index.html',

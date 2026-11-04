@@ -264,6 +264,24 @@ body {
 
 /* ── Divider ────────────────────────────────────────────────── */
 .divider { height:1px; background:var(--border); margin:16px 0; }
+
+/* ── Contrazioni ────────────────────────────────────────────── */
+.contr-btn {
+  width:200px; height:200px; border-radius:50%; border:none; margin:4px auto 16px;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px;
+  color:#fff; font-family:inherit; cursor:pointer;
+  background:linear-gradient(135deg, var(--sage), var(--sage-dk));
+  box-shadow:0 10px 30px #4E7A5A40; user-select:none;
+}
+.contr-btn.active {
+  background:linear-gradient(135deg, var(--terra), var(--terra-dk));
+  box-shadow:0 10px 30px #C4603E50; animation:pulse 1.6s ease-in-out infinite;
+}
+.contr-btn .cb-time { font-size:42px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1.1; }
+.contr-btn .cb-lbl  { font-size:14px; font-weight:700; opacity:.92; }
+@keyframes pulse { 50% { transform:scale(1.04); } }
+.contr-sync { display:flex; align-items:center; justify-content:center; gap:8px; font-size:12px; color:var(--muted); margin-bottom:14px; flex-wrap:wrap; text-align:center; }
+.contr-sync button { background:var(--input); border:1px solid var(--border); border-radius:10px; padding:5px 10px; font-size:12px; font-weight:700; color:var(--mauve-dk); cursor:pointer; font-family:inherit; }
 </style>
 <!--<script src="https://cdn.jsdelivr.net/npm/eruda"></script><script>eruda.init();</script>-->
 </head>
@@ -294,6 +312,7 @@ body {
     <div class="nav-row">
       <button class="nav-btn active" id="nav-home"    onclick="go('home')">    <span class="ico">🏠</span><span>Home</span></button>
       <button class="nav-btn"        id="nav-charts"  onclick="go('charts')">  <span class="ico">📈</span><span>Grafici</span></button>
+      <button class="nav-btn"        id="nav-contractions" onclick="go('contractions')"><span class="ico">⏱️</span><span>Contrazioni</span></button>
       <button class="nav-btn"        id="nav-history" onclick="go('history')"> <span class="ico">📋</span><span>Storico</span></button>
     </div>
   </div>
@@ -326,6 +345,8 @@ const S = {
   token: null,
   sheetId: null,
   data: [],           // [{date,settimana,peso,sistolica,diastolica,note,circonferenza}] — ogni campo misurato è opzionale/nullable
+  contr: [],          // [{id,start,end,dur,freq}] — contrazioni (start/end epoch ms, dur sec, freq min), ordinate per start
+  contrGid: null,     // sheetId (gid) del foglio "Contrazioni"
   chartTab: 'peso',
   form: freshForm(),
   saving: false,
@@ -334,7 +355,41 @@ const S = {
 let pesoChart = null, presChart = null, circChart = null;
 
 function freshForm() {
-  return { date: isoToday(), settimana: 28, peso:'', sistolica:'', diastolica:'', circonferenza:'', note:'' };
+  // settimana viene proposta in renderAdd() da suggestWeek(); weekManual = l'utente l'ha corretta a mano
+  return { date: isoToday(), settimana: 28, weekManual: false, peso:'', sistolica:'', diastolica:'', circonferenza:'', note:'' };
+}
+
+// Propone la settimana di gestazione per `dateIso` partendo dal rilevamento con
+// settimana valorizzata più vicino per data: settimana + settimane intere trascorse.
+function suggestWeek(dateIso) {
+  const t = new Date(dateIso + 'T00:00:00').getTime();
+  if (isNaN(t)) return null;
+  let ref = null, best = Infinity;
+  for (const r of S.data) {
+    if (!r.settimana) continue;
+    const dist = Math.abs(t - new Date(r.date + 'T00:00:00').getTime());
+    if (dist < best || (dist === best && r.date > ref.date)) { best = dist; ref = r; }
+  }
+  if (!ref) return null;
+  const days = Math.round((t - new Date(ref.date + 'T00:00:00').getTime()) / 86400000);
+  return { week: Math.max(1, Math.min(42, ref.settimana + Math.floor(days / 7))), ref };
+}
+
+function applySuggestedWeek() {
+  const f = S.form;
+  const s = f.weekManual ? null : suggestWeek(f.date);
+  if (s) f.settimana = s.week;
+  const lbl = document.getElementById('stp-lbl');
+  if (lbl) lbl.textContent = f.settimana + 'ª sett.';
+  const hint = document.getElementById('week-hint');
+  if (hint) hint.textContent = s
+    ? `Proposta in base al rilevamento del ${fmtDate(s.ref.date)} (sett. ${s.ref.settimana})`
+    : '';
+}
+
+function onFormDate(v) {
+  S.form.date = v;
+  applySuggestedWeek();
 }
 
 // ── Utils ───────────────────────────────────────────────────────
@@ -362,7 +417,7 @@ function toast(msg, type='') {
 }
 
 function setNavActive(tab) {
-  ['home','charts','history'].forEach(t => {
+  ['home','charts','contractions','history'].forEach(t => {
     const b = document.getElementById('nav-'+t);
     if(b) b.className = 'nav-btn' + (t===tab?' active':'');
   });
@@ -420,8 +475,8 @@ function signOut() {
   if (tok && window.google?.accounts?.oauth2) {
     try { google.accounts.oauth2.revoke(tok, () => {}); } catch(e) {}
   }
-  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid');
-  Object.assign(S, { token:null, user:null, sheetId:null, data:[] });
+  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid','ms_cgid');
+  Object.assign(S, { token:null, user:null, sheetId:null, data:[], contr:[], contrGid:null });
   showNav(false);
   showSyncBadge(false);
   renderAuth();
@@ -466,8 +521,10 @@ async function gFetch(url, opts={}) {
     
     // Se c'è un reale problema di autenticazione (es. sessione revocata), puliamo lo stato
     // Manteniamo utente e foglio per permettere il rientro con un tap.
+    // quiet401: salvataggi in background (contrazioni) — niente redirect, il dato resta in coda.
     if (res.status === 401) {
-      setTimeout(sessionExpired, 0);
+      if (opts.quiet401) { clearToken(); showSyncBadge(false); }
+      else setTimeout(sessionExpired, 0);
     }
     
     throw new Error(errMsg);
@@ -523,8 +580,8 @@ function signIn() {
 }
 
 function switchAccount() {
-  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid');
-  Object.assign(S, { token:null, user:null, sheetId:null, data:[] });
+  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid','ms_cgid');
+  Object.assign(S, { token:null, user:null, sheetId:null, data:[], contr:[], contrGid:null });
   signIn();
 }
 
@@ -542,11 +599,23 @@ async function afterAuth(forcedToken) {
     
     console.log("Esecuzione loadData...");
     await loadData();
-    
+
+    // Contrazioni: un errore qui non deve bloccare l'app (restano in coda locale)
+    try {
+      await ensureContrSheet();
+      await loadContractions();
+    } catch(e) {
+      console.warn('Foglio contrazioni non disponibile:', e.message);
+      S.contr = contrQueue().sort((a,b)=>a.start-b.start);
+    }
+
     showNav(true);
     showSyncBadge(true);
-    
-    if (location.search.includes('action=add')) { go('add'); } else { go('home'); }
+
+    if (location.search.includes('action=add')) { go('add'); }
+    else if (S.screen === 'contractions' || contrActive()) { go('contractions'); }
+    else { go('home'); }
+    flushContrQueue();
   } catch(e) {
     console.error("Errore bloccante in afterAuth:", e);
     toast('Errore sincronizzazione: ' + e.message, 'err');
@@ -719,9 +788,11 @@ async function deleteEntry(rowId) {
 function go(screen) {
   S.screen = screen;
   destroyCharts();
+  stopContrTimer();
+  if (screen !== 'contractions') releaseWakeLock();
   if (!['add'].includes(screen)) { showNav(true); setNavActive(screen); }
   else showNav(false);
-  const render = { home:renderHome, add:renderAdd, charts:renderCharts, history:renderHistory };
+  const render = { home:renderHome, add:renderAdd, charts:renderCharts, contractions:renderContractions, history:renderHistory };
   (render[screen] || renderHome)();
   document.getElementById('content').scrollTop = 0;
 }
@@ -922,7 +993,7 @@ function renderAdd() {
 
     <div class="field">
       <label class="f-label">Data</label>
-      <input type="date" class="f-input" id="f-date" value="${f.date}">
+      <input type="date" class="f-input" id="f-date" value="${f.date}" onchange="onFormDate(this.value)">
     </div>
 
     <div class="field">
@@ -932,6 +1003,7 @@ function renderAdd() {
         <span class="stp-val" id="stp-lbl">${f.settimana}ª sett.</span>
         <button class="stp-btn" onclick="adjWeek(1)">+</button>
       </div>
+      <div id="week-hint" style="font-size:11px;color:var(--muted);text-align:center;margin-top:6px"></div>
     </div>
 
     <div class="alert info" style="margin-bottom:14px">
@@ -976,12 +1048,16 @@ function renderAdd() {
     </button>
     <button class="btn btn-ghost" onclick="cancelAdd()">Annulla</button>
     <div style="height:20px"></div>`);
+  applySuggestedWeek();
 }
 
 function adjWeek(d) {
   S.form.settimana = Math.max(1, Math.min(42, S.form.settimana + d));
+  S.form.weekManual = true;
   const el = document.getElementById('stp-lbl');
   if (el) el.textContent = S.form.settimana + 'ª sett.';
+  const hint = document.getElementById('week-hint');
+  if (hint) hint.textContent = '';
 }
 
 function cancelAdd() {
@@ -1025,7 +1101,6 @@ async function saveEntry() {
     S.data.push(entry);
     S.data.sort((a,b)=> a.date===b.date ? 0 : a.date.localeCompare(b.date));
     S.form = freshForm();
-    S.form.settimana = Math.min(42, entry.settimana + 1);
     toast('✓ Salvato su Google Sheets!','ok');
     showNav(true);
     go('home');
@@ -1275,6 +1350,297 @@ async function doDelete(rowId) {
     toast('Errore: ' + e.message,'err');
   }
 }
+
+// ── CONTRAZIONI: dati ───────────────────────────────────────────
+// Foglio separato "Contrazioni" nello stesso file. Ogni contrazione viene
+// messa prima in una coda in localStorage e poi inviata a Sheets: se la rete
+// cade o il token scade il dato non si perde e viene inviato al rientro.
+const CONTR_SHEET   = 'Contrazioni';
+const CONTR_HEADERS = ['Data','Ora inizio','Ora fine','Durata (sec)','Intervallo (min)','ID'];
+let contrTimer = null, wakeLock = null, contrFlushing = false;
+
+function pad2(n) { return String(n).padStart(2,'0'); }
+function localDate(ms) { const d=new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`; }
+function localTime(ms) { const d=new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; }
+function fmtDur(sec) { sec=Math.max(0,Math.round(sec)); return `${Math.floor(sec/60)}:${pad2(sec%60)}`; }
+
+function contrActive() { const v = Number(LS.get('ms_contr_active')); return v > 0 ? v : null; }
+function contrQueue() { try { return JSON.parse(LS.get('ms_contr_queue') || '[]'); } catch(e) { return []; } }
+function setContrQueue(q) { LS.set('ms_contr_queue', JSON.stringify(q)); }
+function contrRow(c) { return [localDate(c.start), localTime(c.start), localTime(c.end), c.dur, c.freq ?? '', c.id]; }
+
+async function ensureContrSheet() {
+  try {
+    const c = JSON.parse(LS.get('ms_cgid') || 'null');
+    if (c && c.sid === S.sheetId) { S.contrGid = c.gid; return; }
+  } catch(e) {}
+  const base = `https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}`;
+  const meta = await gFetch(`${base}?fields=sheets.properties(sheetId,title)`);
+  const found = (meta.sheets || []).find(s => s.properties.title === CONTR_SHEET);
+  let gid;
+  if (found) {
+    gid = found.properties.sheetId;
+  } else {
+    const r = await gFetch(`${base}:batchUpdate`, { method:'POST', body: JSON.stringify({ requests:[
+      { addSheet:{ properties:{ title:CONTR_SHEET, gridProperties:{ frozenRowCount:1 } } } },
+    ]})});
+    gid = r.replies[0].addSheet.properties.sheetId;
+    await gFetch(`${base}/values/${CONTR_SHEET}!A1:F1?valueInputOption=RAW`,
+      { method:'PUT', body: JSON.stringify({ values:[CONTR_HEADERS] }) });
+    await gFetch(`${base}:batchUpdate`, { method:'POST', body: JSON.stringify({ requests:[
+      { repeatCell:{
+          range:{ sheetId:gid, startRowIndex:0, endRowIndex:1, startColumnIndex:0, endColumnIndex:6 },
+          cell:{ userEnteredFormat:{
+            backgroundColor:{ red:.831, green:.51, blue:.416 },
+            textFormat:{ bold:true, foregroundColor:{ red:1, green:1, blue:1 } },
+            horizontalAlignment:'CENTER',
+          }},
+          fields:'userEnteredFormat',
+      }},
+      { updateDimensionProperties:{
+          range:{ sheetId:gid, dimension:'COLUMNS', startIndex:0, endIndex:5 },
+          properties:{ pixelSize:120 }, fields:'pixelSize',
+      }},
+      { updateDimensionProperties:{
+          range:{ sheetId:gid, dimension:'COLUMNS', startIndex:5, endIndex:6 },
+          properties:{ hiddenByUser:true }, fields:'hiddenByUser',
+      }},
+    ]})});
+  }
+  S.contrGid = gid;
+  LS.set('ms_cgid', JSON.stringify({ sid:S.sheetId, gid }));
+}
+
+async function loadContractions() {
+  const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${CONTR_SHEET}!A2:F5000`);
+  const rows = (r.values || [])
+    .filter(x => x[0] && x[1] && x[5])
+    .map(x => {
+      const start = new Date(`${x[0]}T${x[1]}`).getTime();
+      let end = x[2] ? new Date(`${x[0]}T${x[2]}`).getTime() : start;
+      if (end < start) end += 86400000; // contrazione a cavallo della mezzanotte
+      return { id:x[5], start, end, dur:Number(x[3]) || Math.round((end-start)/1000),
+               freq: x[4] ? (parseNum(x[4]) || null) : null };
+    })
+    .filter(c => !isNaN(c.start));
+  const ids = new Set(rows.map(c => c.id));
+  S.contr = [...rows, ...contrQueue().filter(c => !ids.has(c.id))].sort((a,b) => a.start - b.start);
+}
+
+async function flushContrQueue() {
+  const q = contrQueue();
+  if (contrFlushing || !q.length || !S.sheetId || !S.token || !tokenValid()) { updateContrSync(); return; }
+  contrFlushing = true;
+  updateContrSync();
+  try {
+    if (S.contrGid == null) await ensureContrSheet();
+    await gFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${CONTR_SHEET}!A:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      { method:'POST', quiet401:true, body: JSON.stringify({ values: q.map(contrRow) }) }
+    );
+    const sent = new Set(q.map(c => c.id));
+    setContrQueue(contrQueue().filter(c => !sent.has(c.id)));
+  } catch(e) {
+    console.warn('Sync contrazioni fallita:', e.message);
+    if (!/^HTTP 401|invalid authentication|credentials/i.test(e.message)) {
+      LS.del('ms_cgid'); S.contrGid = null; // es. foglio rinominato/eliminato: ricontrolla al prossimo giro
+    }
+  } finally {
+    contrFlushing = false;
+    updateContrSync();
+  }
+}
+
+async function deleteContraction(id) {
+  const q = contrQueue();
+  if (q.some(c => c.id === id)) {
+    setContrQueue(q.filter(c => c.id !== id)); // mai arrivata su Sheets: basta toglierla dalla coda
+  } else {
+    if (S.contrGid == null) await ensureContrSheet();
+    const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${CONTR_SHEET}!F:F`);
+    const idx = (r.values || []).findIndex((row,i) => i > 0 && row[0] === id);
+    if (idx >= 0) {
+      await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}:batchUpdate`, {
+        method:'POST',
+        body: JSON.stringify({ requests:[{
+          deleteDimension:{ range:{ sheetId:S.contrGid, dimension:'ROWS', startIndex:idx, endIndex:idx+1 } }
+        }]}),
+      });
+    }
+  }
+  S.contr = S.contr.filter(c => c.id !== id);
+}
+
+// Intervallo (min) fra l'inizio di una contrazione e quella precedente, se < 2h
+function contrInterval(i) {
+  if (i <= 0) return null;
+  const m = (S.contr[i].start - S.contr[i-1].start) / 60000;
+  return m < 120 ? m : null;
+}
+
+function contrStats() {
+  const now = Date.now();
+  const winIdx = S.contr.map((c,i) => i).filter(i => S.contr[i].start >= now - 3600000);
+  const durs = winIdx.map(i => S.contr[i].dur);
+  const ints = winIdx.map(contrInterval).filter(v => v != null);
+  const avg = a => a.length ? a.reduce((s,v) => s+v, 0) / a.length : null;
+  const avgDur = avg(durs), avgInt = avg(ints);
+  const span = winIdx.length ? now - S.contr[winIdx[0]].start : 0;
+  return {
+    count: winIdx.length, avgDur, avgInt,
+    // Regola 5-1-1: ogni ≤5 min, durata ≥1 min, da circa 1 ora
+    rule511: winIdx.length >= 4 && avgInt != null && avgInt <= 5 && avgDur >= 60 && span >= 50*60000,
+    regular: ints.length >= 3 && avgInt <= 5,
+  };
+}
+
+// ── CONTRAZIONI: azioni ─────────────────────────────────────────
+function toggleContraction() {
+  const now = Date.now(), act = contrActive();
+  try { navigator.vibrate?.(act ? [30,60,30] : 40); } catch(e) {}
+  if (!act) {
+    LS.set('ms_contr_active', String(now));
+    renderContractions();
+    return;
+  }
+  LS.del('ms_contr_active');
+  const dur = Math.round((now - act) / 1000);
+  if (dur < 3) { toast('Troppo breve, non salvata'); renderContractions(); return; }
+  const prev = S.contr[S.contr.length - 1];
+  const freq = prev && act - prev.start < 7200000 ? Math.round((act - prev.start) / 6000) / 10 : null;
+  const c = { id:newRowId(), start:act, end:now, dur, freq };
+  setContrQueue([...contrQueue(), c]);   // prima in coda locale: non si perde mai
+  S.contr.push(c);
+  S.contr.sort((a,b) => a.start - b.start);
+  renderContractions();
+  flushContrQueue();
+}
+
+function cancelContraction() {
+  LS.del('ms_contr_active');
+  renderContractions();
+}
+
+function askDeleteContr(id) {
+  if (contrFlushing) { toast('Sincronizzazione in corso, riprova tra un attimo'); return; }
+  const c = S.contr.find(x => x.id === id);
+  if (!c || !confirm(`Eliminare la contrazione delle ${localTime(c.start).slice(0,5)}?`)) return;
+  deleteContraction(id)
+    .then(() => { toast('Eliminata','ok'); if (S.screen==='contractions') renderContractions(); })
+    .catch(e => toast('Errore: ' + e.message, 'err'));
+}
+
+function stopContrTimer() { if (contrTimer) { clearInterval(contrTimer); contrTimer = null; } }
+
+async function keepAwake() {
+  try {
+    if (!wakeLock && 'wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch(e) {}
+}
+function releaseWakeLock() { try { wakeLock?.release(); } catch(e) {} wakeLock = null; }
+
+function updateContrSync() {
+  const el = document.getElementById('contr-sync');
+  if (!el) return;
+  const n = contrQueue().length;
+  if (!n) { el.innerHTML = '✓ Tutte salvate su Google Sheets'; return; }
+  if (contrFlushing) { el.innerHTML = `⏳ Salvataggio di ${n} contrazion${n>1?'i':'e'}…`; return; }
+  el.innerHTML = tokenValid()
+    ? `⏳ ${n} in attesa di salvataggio <button onclick="flushContrQueue()">Riprova</button>`
+    : `⏳ ${n} salvat${n>1?'e':'a'} sul telefono, sessione scaduta <button onclick="signIn()">Riconnetti</button>`;
+}
+
+// ── SCREEN: Contrazioni ─────────────────────────────────────────
+function renderContractions() {
+  stopContrTimer();
+  keepAwake();
+  const act  = contrActive();
+  const last = S.contr[S.contr.length - 1];
+  const st   = contrStats();
+  const pending = new Set(contrQueue().map(c => c.id));
+  const dayAgo  = Date.now() - 86400000;
+
+  const btn = act
+    ? `<button class="contr-btn active" onclick="toggleContraction()">
+         <span class="cb-time" id="cb-time">${fmtDur((Date.now()-act)/1000)}</span>
+         <span class="cb-lbl">Tocca alla fine</span>
+       </button>
+       <div style="text-align:center;margin:-6px 0 12px">
+         <button onclick="cancelContraction()" style="background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;padding:6px;font-family:inherit">Annulla (avviata per errore)</button>
+       </div>`
+    : `<button class="contr-btn" onclick="toggleContraction()">
+         <span style="font-size:44px;line-height:1">▶</span>
+         <span class="cb-lbl">Inizia contrazione</span>
+       </button>
+       ${last ? `<div style="text-align:center;font-size:13px;color:var(--muted);margin:-4px 0 12px">
+                   Ultima iniziata <b id="contr-since" style="color:var(--ink)">${fmtDur((Date.now()-last.start)/1000)}</b> fa
+                 </div>` : ''}`;
+
+  let alert = '';
+  if (st.rule511) {
+    alert = `<div class="alert bad">⚠️ Contrazioni ogni ~${fmtDur(st.avgInt*60)} min, lunghe circa ${fmtDur(st.avgDur)}, da almeno un'ora (regola 5-1-1): <b>contatta l'ostetrica o l'ospedale</b>.</div>`;
+  } else if (st.regular) {
+    alert = `<div class="alert info">Le contrazioni sono ravvicinate (ogni ~${fmtDur(st.avgInt*60)} min). Continua a cronometrarle.</div>`;
+  }
+
+  const recentIdx = S.contr.map((c,i) => i).filter(i => S.contr[i].start >= dayAgo).reverse();
+  const list = recentIdx.length
+    ? recentIdx.map(i => {
+        const c = S.contr[i], int = contrInterval(i);
+        return `
+        <div class="h-item">
+          <div style="width:52px;flex-shrink:0;font-size:15px;font-weight:800;color:var(--ink)">${localTime(c.start).slice(0,5)}</div>
+          <div style="flex:1;min-width:0">
+            <div style="font-size:13px;font-weight:700;color:var(--ink)">Durata ${fmtDur(c.dur)}</div>
+            <div style="font-size:11px;color:var(--muted)">
+              ${int != null ? `<span style="color:${int<=5?'var(--terra-dk)':'var(--muted)'}">Intervallo ${fmtDur(int*60)}</span>` : 'Prima della serie'}
+              ${pending.has(c.id) ? ' · ⏳ da sincronizzare' : ''}
+            </div>
+          </div>
+          <button class="del-btn" onclick="askDeleteContr('${c.id}')">🗑</button>
+        </div>`;
+      }).join('')
+    : `<div class="empty" style="padding:20px"><p>Nessuna contrazione nelle ultime 24 ore.<br>Premi il pulsante all'inizio di ogni contrazione<br>e di nuovo quando finisce.</p></div>`;
+
+  html('content', `
+    <div style="font-size:20px;font-weight:800;color:var(--ink);margin-bottom:14px">Contrazioni</div>
+    ${btn}
+    <div class="contr-sync" id="contr-sync"></div>
+    ${alert}
+    <div class="sum-grid">
+      <div class="sum-item"><div class="sum-lbl">Ultima ora</div><div class="sum-val" style="color:var(--mauve-dk)">${st.count}</div></div>
+      <div class="sum-item"><div class="sum-lbl">Durata media</div><div class="sum-val" style="color:var(--terra-dk)">${st.avgDur!=null?fmtDur(st.avgDur):'–'}</div></div>
+      <div class="sum-item"><div class="sum-lbl">Intervallo medio</div><div class="sum-val" style="color:var(--sage-dk)">${st.avgInt!=null?fmtDur(st.avgInt*60):'–'}</div></div>
+    </div>
+    <div style="font-size:15px;font-weight:700;margin:4px 0 10px">Ultime 24 ore</div>
+    ${list}
+    <div class="alert info" style="margin-top:6px">
+      📊 Ogni contrazione è salvata nel foglio <b>Contrazioni</b> del tuo Google Sheets (anche offline: viene inviata appena possibile).<br>
+      ℹ️ Indicazioni generali: segui sempre quelle della tua ostetrica. In caso di rottura delle acque, perdite di sangue o dolore continuo contatta subito l'ospedale.
+    </div>
+    <div style="height:10px"></div>`);
+
+  updateContrSync();
+  contrTimer = setInterval(() => {
+    const a = contrActive();
+    const t = document.getElementById('cb-time');
+    if (a && t) t.textContent = fmtDur((Date.now()-a)/1000);
+    const s = document.getElementById('contr-since');
+    const l = S.contr[S.contr.length - 1];
+    if (s && l) s.textContent = fmtDur((Date.now()-l.start)/1000);
+  }, 500);
+}
+
+window.addEventListener('online', () => flushContrQueue());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && S.screen === 'contractions') {
+    keepAwake();
+    flushContrQueue();
+  }
+});
 
 // ── Service Worker ───────────────────────────────────────────────
 if ('serviceWorker' in navigator) {

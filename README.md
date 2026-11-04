@@ -1,6 +1,6 @@
 # 🌸 MammaSalute
 
-App mobile per monitorare **peso, pressione e circonferenza addominale** durante la gravidanza, con sincronizzazione realtime su **Google Sheets**.
+App mobile per monitorare **peso, pressione e circonferenza addominale** durante la gravidanza e **cronometrare le contrazioni**, con sincronizzazione realtime su **Google Sheets**.
 
 Nessun server, nessun account da creare: si accede con Google e i dati restano in un foglio di calcolo nel **tuo** Google Drive. Si installa sul telefono come una normale app (PWA).
 
@@ -21,11 +21,16 @@ Nessun server, nessun account da creare: si accede con Google e i dati restano i
   </tr>
   <tr>
     <td align="center"><img src="screenshots/07-storico.png" width="240" alt="Storico"><br><b>Storico</b><br><sub>Tutti i rilevamenti con le note, eliminabili singolarmente.</sub></td>
-    <td colspan="2" valign="middle">
+    <td align="center"><img src="screenshots/08-contrazioni.png" width="240" alt="Contrazioni"><br><b>Contrazioni</b><br><sub>Durata, intervallo e medie dell'ultima ora, con avviso secondo la regola 5-1-1.</sub></td>
+    <td align="center"><img src="screenshots/09-contrazione-in-corso.png" width="240" alt="Contrazione in corso"><br><b>Contrazione in corso</b><br><sub>Un tocco all'inizio, uno alla fine: ogni contrazione finisce nel foglio <i>Contrazioni</i> di Sheets.</sub></td>
+  </tr>
+  <tr>
+    <td colspan="3" valign="middle">
       <b>In breve</b>
       <ul>
         <li>📱 Installabile su Android come app, con icona in home</li>
         <li>📊 Dati salvati in tempo reale su Google Sheets, esportabili e condivisibili col medico</li>
+        <li>⏱️ Cronometro contrazioni che salva anche offline e sincronizza appena torna la rete</li>
         <li>🔒 Ogni utente ha il proprio file: l'app non vede nient'altro del tuo Drive</li>
         <li>🆓 Gratuita, open source, senza pubblicità né backend</li>
       </ul>
@@ -149,11 +154,12 @@ python3 -m http.server 8080
 
 - ✅ Registrazione peso, pressione sistolica/diastolica e circonferenza addominale con data
 - ✅ Ogni dato (peso, pressione, circonferenza) può essere raccolto singolarmente: non serve compilarli tutti insieme
-- ✅ Stepper per settimana di gestazione
+- ✅ Stepper per settimana di gestazione, proposta in automatico in base ai rilevamenti precedenti
 - ✅ Note opzionali per ogni rilevamento
 - ✅ Grafici andamento peso, pressione e circonferenza, con confronto rispetto all'ultima rilevazione dello stesso dato
 - ✅ Linee di soglia ipertensione (140/90 mmHg)
 - ✅ Storico completo con eliminazione
+- ✅ Cronometro contrazioni (durata, intervallo, medie dell'ultima ora, avviso regola 5-1-1), salvate nel foglio `Contrazioni` dello stesso file — con coda locale se manca la rete o la sessione è scaduta
 - ✅ Sync realtime Google Sheets
 - ✅ PWA installabile su Android
 - ✅ Service Worker per funzionamento offline (UI)

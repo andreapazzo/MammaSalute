@@ -50,6 +50,12 @@ bottom. It's ~1260 lines, no modules, no framework — just a hand-rolled SPA ro
   `backfillRowIds()` retrofits IDs onto older rows that predate that column. `ensureHeaders()` migrates the
   header row in place when older sheets are missing the `ID` or `Circonferenza` columns — when adding a new
   tracked field, extend `HEADERS`, `loadData()`'s row mapping, `appendEntry()`, and `ensureHeaders()` together.
+- **Contrazioni** — a separate `Contrazioni` tab in the same spreadsheet (`CONTR_HEADERS`: `Data, Ora inizio,
+  Ora fine, Durata (sec), Intervallo (min), ID`), created on demand by `ensureContrSheet()` (its gid is cached
+  in `ms_cgid` and used for row deletion). The timer screen (`renderContractions`) keeps the in-progress start in
+  `ms_contr_active`; each finished contraction goes first into a localStorage queue (`ms_contr_queue`) and is then
+  sent by `flushContrQueue()` (uses `gFetch(..., {quiet401:true})` so an expired token doesn't kick the user out
+  mid-labor — the queue is flushed after re-auth / on `online`).
 - **API access** — `gFetch()` is the sole fetch wrapper: attaches the bearer token, and on a 401 clears
   `sessionStorage`/`S` and forces re-auth. All Sheets/Drive calls go through it.
 - **Charts** — Chart.js (loaded from a CDN) renders line charts for the three metrics on the "Grafici" screen;
