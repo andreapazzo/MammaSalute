@@ -1,8 +1,13 @@
 # 🌸 MammaSalute
 
 App mobile per monitorare **peso, pressione e circonferenza addominale** durante la gravidanza e **cronometrare le contrazioni**, con sincronizzazione realtime su **Google Sheets**.
+Dopo il parto si può attivare la **sezione bimbo 👶**: cambi pannolino e crescita (peso e altezza) del neonato.
 
 Nessun server, nessun account da creare: si accede con Google e i dati restano in un foglio di calcolo nel **tuo** Google Drive. Si installa sul telefono come una normale app (PWA).
+
+### 👉 [Apri l'app: andreapazzo.github.io/MammaSalute](https://andreapazzo.github.io/MammaSalute/)
+
+Aprila dal browser del telefono (Chrome su Android) e scegli **"Aggiungi a schermata Home"** / **"Installa app"** per averla come una normale app.
 
 ## Schermate
 
@@ -25,12 +30,18 @@ Nessun server, nessun account da creare: si accede con Google e i dati restano i
     <td align="center"><img src="screenshots/09-contrazione-in-corso.png" width="240" alt="Contrazione in corso"><br><b>Contrazione in corso</b><br><sub>Un tocco all'inizio, uno alla fine: ogni contrazione finisce nel foglio <i>Contrazioni</i> di Sheets.</sub></td>
   </tr>
   <tr>
+    <td align="center"><img src="screenshots/10-pannolini.png" width="240" alt="Pannolini"><br><b>👶 Pannolini</b><br><sub>Un tap per pipì, cacca o entrambi: conteggi di oggi, ultimo cambio e grafico degli ultimi 7 giorni.</sub></td>
+    <td align="center"><img src="screenshots/11-crescita.png" width="240" alt="Crescita"><br><b>👶 Crescita</b><br><sub>Peso e/o altezza del bimbo con grafico dell'andamento e incremento in grammi.</sub></td>
+    <td align="center"><img src="screenshots/12-impostazioni.png" width="240" alt="Impostazioni"><br><b>Impostazioni</b><br><sub>Attiva la sezione bimbo, imposta nome, sesso (azzurro/rosa) e data di nascita; si passa da 🤰 a 👶 in alto.</sub></td>
+  </tr>
+  <tr>
     <td colspan="3" valign="middle">
       <b>In breve</b>
       <ul>
         <li>📱 Installabile su Android come app, con icona in home</li>
         <li>📊 Dati salvati in tempo reale su Google Sheets, esportabili e condivisibili col medico</li>
         <li>⏱️ Cronometro contrazioni che salva anche offline e sincronizza appena torna la rete</li>
+        <li>👶 Sezione bimbo opzionale (pannolini e crescita), separata da quella della mamma</li>
         <li>🔒 Ogni utente ha il proprio file: l'app non vede nient'altro del tuo Drive</li>
         <li>🆓 Gratuita, open source, senza pubblicità né backend</li>
       </ul>
@@ -56,7 +67,7 @@ mammasalute/
 │   └── icon-512x512.png
 └── screenshots/
     ├── screenshot-portrait.png   ← usata dal manifest PWA
-    └── 01-login.png … 07-storico.png   ← schermate del README
+    └── 01-login.png … 12-impostazioni.png   ← schermate del README
 ```
 
 ---
@@ -160,6 +171,10 @@ python3 -m http.server 8080
 - ✅ Linee di soglia ipertensione (140/90 mmHg)
 - ✅ Storico completo con eliminazione
 - ✅ Cronometro contrazioni (durata, intervallo, medie dell'ultima ora, avviso regola 5-1-1), salvate nel foglio `Contrazioni` dello stesso file — con coda locale se manca la rete o la sessione è scaduta
+- ✅ **Sezione bimbo** attivabile da Impostazioni (⚙️), con selettore 🤰 / 👶 in alto per passare da una sezione all'altra (la parte mamma resta utilizzabile anche dopo il parto):
+  - 🧷 **Pannolini** — un tap per pipì, cacca o entrambi (anche con orario diverso da "adesso"), conteggi del giorno, tempo dall'ultimo cambio, grafico ultimi 7 giorni. Salvati nel foglio `Pannolini`, con coda locale offline come le contrazioni
+  - 📏 **Crescita** — peso (kg o grammi) e/o altezza con grafico dell'andamento, salvati nel foglio `Crescita`
+  - Nome, sesso e data di nascita (opzionali): la sezione è azzurra per un maschio e rosa per una femmina, e l'età del bimbo compare accanto ai dati
 - ✅ Sync realtime Google Sheets
 - ✅ PWA installabile su Android
 - ✅ Service Worker per funzionamento offline (UI)

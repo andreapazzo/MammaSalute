@@ -28,14 +28,22 @@ one-time setup). The Client ID is hardcoded in `index.html` as `CLIENT_ID`.
 ## Architecture
 
 Everything lives in **`index.html`**: CSS in a `<style>` block, all app logic in one `<script>` block at the
-bottom. It's ~1260 lines, no modules, no framework — just a hand-rolled SPA router over global state.
+bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA router over global state.
 
 - **Global state** — a single `S` object (`S.screen`, `S.user`, `S.token`, `S.sheetId`, `S.data`, `S.form`,
   `S.chartTab`, `S.saving`) is the source of truth. There's no reactivity/virtual DOM: screens are rendered by
   calling `html(id, markup)` to overwrite `innerHTML` with a template string.
 - **Router** — `go(screen)` sets `S.screen`, tears down Chart.js instances (`destroyCharts()`), and dispatches
-  to one of the `render*` functions (`renderHome`, `renderAdd`, `renderCharts`, `renderHistory`). Add a new
-  screen by adding a `render*` function and wiring it into the `render` map in `go()`.
+  to one of the `render*` functions via the `render` map. Add a new screen by adding a `render*` function, wiring
+  it into that map and adding it to the `NAV` table.
+- **Mamma / Bimbo modes** — the app has two sections sharing one login and one spreadsheet. `S.mode`
+  (`'mamma'|'bimbo'`, persisted in `ms_mode`) picks the bottom-nav set from `NAV` and the theme (`body.baby`
+  overrides `--mauve`/`--mauve-dk` with blue). `setMode()` rebuilds the nav; `go()` switches mode automatically
+  based on the target screen (`BABY_SCREENS`), except for `settings`. The baby section is opt-in from the
+  Settings screen (`renderSettings`, ⚙️ in the app bar) — `babyOn()` reads `ms_baby_on`; baby name/birth date
+  are `ms_baby_name`/`ms_baby_birth`, sex is `ms_baby_sex` (`M`/`F`; `F` adds `body.girl` → pink theme and
+  "BimbaSalute" title, unset/`M` = blue). These are device-local preferences, not stored in the sheet.
+  `setChrome()` shows the 🤰/👶 switch and ⚙️ only once the user is signed in.
 - **Auth flow** — `startAuth()` restores a session from `localStorage` (`ms_tok`/`ms_tok_exp`/`ms_usr`/`ms_sid`,
   via the `LS` helper) if the token hasn't expired, otherwise shows `renderAuth()` — which, when the user is
   already known, is a one-tap "Continua" that calls `requestAccessToken({prompt:'', login_hint})`. A 401 calls
@@ -56,10 +64,19 @@ bottom. It's ~1260 lines, no modules, no framework — just a hand-rolled SPA ro
   `ms_contr_active`; each finished contraction goes first into a localStorage queue (`ms_contr_queue`) and is then
   sent by `flushContrQueue()` (uses `gFetch(..., {quiet401:true})` so an expired token doesn't kick the user out
   mid-labor — the queue is flushed after re-auth / on `online`).
+- **Extra tabs helper** — `ensureTab(title, headers, cacheKey, color)` finds/creates a tab (ID must be the last
+  header column, which gets hidden) and caches its gid in localStorage; `deleteRowById(title, gid, idCol, id)`
+  deletes a row by app-generated ID. Contrazioni, Pannolini and Crescita all use them.
+- **Bimbo: Pannolini** — tab `Pannolini` (`DIAP_HEADERS`: `Data, Ora, Tipo, Note, ID`; Tipo is `Pipì`, `Cacca`
+  or `Pipì + Cacca`, parsed back by `parseTipo`). One tap = one entry; same offline-queue pattern as contractions
+  (`ms_diap_queue`, `flushDiapQueue()`, gid cached in `ms_dgid`).
+- **Bimbo: Crescita** — tab `Crescita` (`GROWTH_HEADERS`: `Data, Peso (kg), Altezza (cm), Note, ID`, gid in
+  `ms_ggid`), saved directly like Rilevamenti. Weight input > 100 is treated as grams. Baby tabs are created/loaded
+  by `loadBaby()` only when the section is enabled; its errors never block the app.
 - **API access** — `gFetch()` is the sole fetch wrapper: attaches the bearer token, and on a 401 clears
   `sessionStorage`/`S` and forces re-auth. All Sheets/Drive calls go through it.
 - **Charts** — Chart.js (loaded from a CDN) renders line charts for the three metrics on the "Grafici" screen;
-  instances are tracked in module-level `pesoChart`/`presChart`/`circChart` and must be destroyed before
+  instances are tracked in module-level `pesoChart`/`presChart`/`circChart`/`babyChart` and must be destroyed before
   re-rendering (`destroyCharts()`) to avoid canvas reuse errors.
 - **PWA shell** — `manifest.json` declares the installable app metadata/icons; `sw.js` is a standalone service
   worker (cache-first for static assets, network-first for navigations and all Google-domain requests) bumped

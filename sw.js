@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v4'; // v4: cronometro contrazioni
+const CACHE_NAME = 'mammasalute-v5'; // v5: sezione bimbo (pannolini, crescita) e impostazioni
 const STATIC_ASSETS = [
   './',
   'index.html',
