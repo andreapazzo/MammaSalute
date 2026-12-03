@@ -66,12 +66,21 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   mid-labor — the queue is flushed after re-auth / on `online`).
 - **Extra tabs helper** — `ensureTab(title, headers, cacheKey, color)` finds/creates a tab (ID must be the last
   header column, which gets hidden) and caches its gid in localStorage; `deleteRowById(title, gid, idCol, id)`
-  deletes a row by app-generated ID. Contrazioni, Pannolini and Crescita all use them.
+  deletes a row by app-generated ID. Contrazioni, Pannolini, Poppate, Medicine and Crescita all use them.
+- **Bimbo: Poppate / Medicine** — built on a generic offline-queue helper: `QT.feed` / `QT.med` configs (sheet,
+  headers, gid/queue localStorage keys, `row`/`parse` mappers) driven by `qtLoad`, `qtFlush`, `qtAdd`, `qtDelete`,
+  `qtUpdateSync`; `flushBabyQueues()` flushes them together with Pannolini. Tab `Poppate` (`FEED_HEADERS`:
+  `Data, Ora, Tipo, Durata (min), Quantità (ml), Note, ID`; Tipo `Seno sinistro|Seno destro|Biberon` ↔ `sx|dx|bib`
+  via `parseFeed`; queue `ms_feed_queue`, gid `ms_fgid`). Tab `Medicine` (`MED_HEADERS`: `Data, Ora, Medicina, Note,
+  ID`; queue `ms_med_queue`, gid `ms_mgid`). The configured medicine list is a device-local preference
+  (`ms_meds`, JSON array, defaults `DEFAULT_MEDS`) edited in Settings; log rows store the medicine name, so removing
+  one from the list keeps its history.
 - **Bimbo: Pannolini** — tab `Pannolini` (`DIAP_HEADERS`: `Data, Ora, Tipo, Note, ID`; Tipo is `Pipì`, `Cacca`
   or `Pipì + Cacca`, parsed back by `parseTipo`). One tap = one entry; same offline-queue pattern as contractions
   (`ms_diap_queue`, `flushDiapQueue()`, gid cached in `ms_dgid`).
 - **Bimbo: Crescita** — tab `Crescita` (`GROWTH_HEADERS`: `Data, Peso (kg), Altezza (cm), Note, ID`, gid in
-  `ms_ggid`), saved directly like Rilevamenti. Weight input > 100 is treated as grams. Baby tabs are created/loaded
+  `ms_ggid`), saved directly like Rilevamenti. The first entry of `NAV.bimbo` (`BABY_HOME`, Poppate) is the
+  baby section's landing screen. Weight input > 100 is treated as grams. Baby tabs are created/loaded
   by `loadBaby()` only when the section is enabled; its errors never block the app.
 - **API access** — `gFetch()` is the sole fetch wrapper: attaches the bearer token, and on a 401 clears
   `sessionStorage`/`S` and forces re-auth. All Sheets/Drive calls go through it.

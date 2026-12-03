@@ -1,7 +1,7 @@
 # 🌸 MammaSalute
 
 App mobile per monitorare **peso, pressione e circonferenza addominale** durante la gravidanza e **cronometrare le contrazioni**, con sincronizzazione realtime su **Google Sheets**.
-Dopo il parto si può attivare la **sezione bimbo 👶**: cambi pannolino e crescita (peso e altezza) del neonato.
+Dopo il parto si può attivare la **sezione bimbo 👶**: poppate, cambi pannolino, medicine e crescita (peso e altezza) del neonato.
 
 Nessun server, nessun account da creare: si accede con Google e i dati restano in un foglio di calcolo nel **tuo** Google Drive. Si installa sul telefono come una normale app (PWA).
 
@@ -30,9 +30,14 @@ Aprila dal browser del telefono (Chrome su Android) e scegli **"Aggiungi a scher
     <td align="center"><img src="screenshots/09-contrazione-in-corso.png" width="240" alt="Contrazione in corso"><br><b>Contrazione in corso</b><br><sub>Un tocco all'inizio, uno alla fine: ogni contrazione finisce nel foglio <i>Contrazioni</i> di Sheets.</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="screenshots/10-pannolini.png" width="240" alt="Pannolini"><br><b>👶 Pannolini</b><br><sub>Un tap per pipì, cacca o entrambi: conteggi di oggi, ultimo cambio e grafico degli ultimi 7 giorni.</sub></td>
-    <td align="center"><img src="screenshots/11-crescita.png" width="240" alt="Crescita"><br><b>👶 Crescita</b><br><sub>Peso e/o altezza del bimbo con grafico dell'andamento e incremento in grammi.</sub></td>
-    <td align="center"><img src="screenshots/12-impostazioni.png" width="240" alt="Impostazioni"><br><b>Impostazioni</b><br><sub>Attiva la sezione bimbo, imposta nome, sesso (azzurro/rosa) e data di nascita; si passa da 🤰 a 👶 in alto.</sub></td>
+    <td align="center"><img src="screenshots/10-poppate.png" width="240" alt="Poppate"><br><b>👶 Poppate</b><br><sub>Seno sinistro, destro o biberon, con minuti o ml facoltativi: propone il seno opposto all'ultimo e mostra gli ultimi 7 giorni.</sub></td>
+    <td align="center"><img src="screenshots/11-pannolini.png" width="240" alt="Pannolini"><br><b>👶 Pannolini</b><br><sub>Un tap per pipì, cacca o entrambi: conteggi di oggi, ultimo cambio e grafico degli ultimi 7 giorni.</sub></td>
+    <td align="center"><img src="screenshots/12-medicine.png" width="240" alt="Medicine"><br><b>👶 Medicine</b><br><sub>Un tap quando dai fermenti, vitamina D o K: data e ora finiscono nel foglio <i>Medicine</i>, con lo stato di oggi.</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="screenshots/13-crescita.png" width="240" alt="Crescita"><br><b>👶 Crescita</b><br><sub>Peso e/o altezza del bimbo con grafico dell'andamento e incremento in grammi.</sub></td>
+    <td align="center"><img src="screenshots/14-impostazioni.png" width="240" alt="Impostazioni"><br><b>Impostazioni</b><br><sub>Attiva la sezione bimbo, imposta nome, sesso (azzurro/rosa) e data di nascita; si passa da 🤰 a 👶 in alto.</sub></td>
+    <td align="center"><img src="screenshots/15-impostazioni-medicine.png" width="240" alt="Configurazione medicine"><br><b>Medicine da dare</b><br><sub>Aggiungi, togli e riordina le medicine del bimbo che compaiono come pulsanti.</sub></td>
   </tr>
   <tr>
     <td colspan="3" valign="middle">
@@ -41,7 +46,7 @@ Aprila dal browser del telefono (Chrome su Android) e scegli **"Aggiungi a scher
         <li>📱 Installabile su Android come app, con icona in home</li>
         <li>📊 Dati salvati in tempo reale su Google Sheets, esportabili e condivisibili col medico</li>
         <li>⏱️ Cronometro contrazioni che salva anche offline e sincronizza appena torna la rete</li>
-        <li>👶 Sezione bimbo opzionale (pannolini e crescita), separata da quella della mamma</li>
+        <li>👶 Sezione bimbo opzionale (poppate, pannolini, medicine e crescita), separata da quella della mamma</li>
         <li>🔒 Ogni utente ha il proprio file: l'app non vede nient'altro del tuo Drive</li>
         <li>🆓 Gratuita, open source, senza pubblicità né backend</li>
       </ul>
@@ -172,6 +177,8 @@ python3 -m http.server 8080
 - ✅ Storico completo con eliminazione
 - ✅ Cronometro contrazioni (durata, intervallo, medie dell'ultima ora, avviso regola 5-1-1), salvate nel foglio `Contrazioni` dello stesso file — con coda locale se manca la rete o la sessione è scaduta
 - ✅ **Sezione bimbo** attivabile da Impostazioni (⚙️), con selettore 🤰 / 👶 in alto per passare da una sezione all'altra (la parte mamma resta utilizzabile anche dopo il parto):
+  - 🍼 **Poppate** — seno sinistro, seno destro o biberon, con durata in minuti (seno) o ml (biberon) facoltativi; propone il seno opposto all'ultimo usato, conteggi del giorno e grafico ultimi 7 giorni. Salvate nel foglio `Poppate`, con coda locale offline
+  - 💊 **Medicine** — medicine configurabili da Impostazioni (di default fermenti lattici, vitamina D, vitamina K): un tap registra la somministrazione con data e ora, con lo stato "data oggi / non ancora". Salvate nel foglio `Medicine`, con coda locale offline
   - 🧷 **Pannolini** — un tap per pipì, cacca o entrambi (anche con orario diverso da "adesso"), conteggi del giorno, tempo dall'ultimo cambio, grafico ultimi 7 giorni. Salvati nel foglio `Pannolini`, con coda locale offline come le contrazioni
   - 📏 **Crescita** — peso (kg o grammi) e/o altezza con grafico dell'andamento, salvati nel foglio `Crescita`
   - Nome, sesso e data di nascita (opzionali): la sezione è azzurra per un maschio e rosa per una femmina, e l'età del bimbo compare accanto ai dati

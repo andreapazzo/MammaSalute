@@ -323,6 +323,37 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 .diap-btn.entrambi { background:linear-gradient(135deg,#FFF6D9 0%,#F3E6DD 100%); border-color:#E2C9A0; color:#6E5530; }
 .diap-time { display:flex; align-items:center; justify-content:center; gap:8px; font-size:12px; color:var(--muted); margin-bottom:10px; }
 .diap-time input { background:var(--input); border:1.5px solid var(--border); border-radius:10px; padding:5px 8px; font-size:14px; font-family:inherit; color:var(--ink); }
+/* ── Poppate ────────────────────────────────────────────────── */
+.feed-btn {
+  position:relative; border-radius:20px; border:1.5px solid; padding:16px 4px 14px; cursor:pointer; font-family:inherit;
+  display:flex; flex-direction:column; align-items:center; gap:6px; user-select:none; transition:transform .1s, box-shadow .15s;
+}
+.feed-btn:active { transform:scale(.95); }
+.feed-btn .di { font-size:34px; line-height:1; }
+.feed-btn .dl { font-size:13px; font-weight:800; }
+.feed-btn.sx, .feed-btn.dx { background:#FCECE7; border-color:#EBC2B6; color:#8A4B3C; }
+.feed-btn.dx .di { transform:scaleX(-1); }
+.feed-btn.bib { background:#E8F2FA; border-color:#B5D3EA; color:#3D6A8C; }
+.feed-btn.sel { box-shadow:0 0 0 3px var(--mauve-dk); }
+.feed-btn .fb-tag { position:absolute; top:-8px; left:50%; transform:translateX(-50%); background:var(--mauve-dk); color:#fff; font-size:9px; font-weight:800; text-transform:uppercase; letter-spacing:.4px; padding:2px 7px; border-radius:8px; white-space:nowrap; }
+.feed-opts { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
+
+/* ── Medicine ───────────────────────────────────────────────── */
+.med-list { display:flex; flex-direction:column; gap:10px; margin-bottom:12px; }
+.med-btn {
+  display:flex; align-items:center; gap:12px; width:100%; padding:14px 16px; border-radius:18px; cursor:pointer;
+  border:1.5px solid var(--border); background:var(--card); font-family:inherit; color:var(--ink); transition:transform .1s;
+}
+.med-btn:active { transform:scale(.98); }
+.med-btn.done { background:#EAF4EC; border-color:#B9D8BF; }
+.med-btn .mi { font-size:26px; line-height:1; }
+.med-btn .mn { display:block; font-size:15px; font-weight:800; }
+.med-btn .ms { display:block; font-size:12px; color:var(--muted); margin-top:2px; }
+.med-btn .mp { font-size:22px; font-weight:800; color:var(--mauve-dk); }
+.link-btn { background:none; border:none; color:var(--mauve-dk); font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; padding:4px; }
+.med-cfg { display:flex; align-items:center; gap:6px; padding:8px 0; border-bottom:1px solid var(--border); font-size:14px; font-weight:600; }
+.med-cfg:last-child { border-bottom:none; }
+.med-cfg button { background:var(--input); border:1px solid var(--border); border-radius:9px; width:30px; height:30px; cursor:pointer; font-size:13px; color:var(--muted); }
 .day-hdr { font-size:12px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; margin:14px 0 8px; }
 </style>
 <!--<script src="https://cdn.jsdelivr.net/npm/eruda"></script><script>eruda.init();</script>-->
@@ -401,6 +432,11 @@ const S = {
   growth: [],         // [{id,date,peso,altezza,note}] — crescita bimbo (peso kg / altezza cm, ognuno nullable)
   growthGid: null,    // sheetId (gid) del foglio "Crescita"
   growthTab: 'peso',
+  feeds: [],          // [{id,ts,tipo,min,ml,note}] — poppate (tipo sx|dx|bib, min/ml facoltativi), ordinate per ts
+  feedGid: null,      // sheetId (gid) del foglio "Poppate"
+  feedSel: null,      // tipo di poppata selezionato nel form
+  meds: [],           // [{id,ts,med,note}] — medicine date al bimbo, ordinate per ts
+  medGid: null,       // sheetId (gid) del foglio "Medicine"
 };
 
 let pesoChart = null, presChart = null, circChart = null, babyChart = null;
@@ -409,9 +445,10 @@ let pesoChart = null, presChart = null, circChart = null, babyChart = null;
 // La sezione bimbo si attiva da Impostazioni (preferenza del dispositivo, in localStorage).
 const NAV = {
   mamma: [['home','🏠','Home'], ['charts','📈','Grafici'], ['contractions','⏱️','Contrazioni'], ['history','📋','Storico']],
-  bimbo: [['diapers','🧷','Pannolini'], ['growth','📏','Crescita']],
+  bimbo: [['feeds','🍼','Poppate'], ['diapers','🧷','Pannolini'], ['meds','💊','Medicine'], ['growth','📏','Crescita']],
 };
 const BABY_SCREENS = NAV.bimbo.map(n => n[0]);
+const BABY_HOME = BABY_SCREENS[0];
 
 function babyOn()   { return LS.get('ms_baby_on') === '1'; }
 function babyName() { return LS.get('ms_baby_name') || ''; }
@@ -437,7 +474,7 @@ function setMode(m) {
 function switchMode(m) {
   if (m === S.mode && S.screen !== 'settings') return;
   setMode(m);
-  go(m === 'bimbo' ? 'diapers' : 'home');
+  go(m === 'bimbo' ? BABY_HOME : 'home');
 }
 
 // Mostra/nasconde selettore modalità e ⚙️ (solo a utente connesso)
@@ -574,9 +611,9 @@ function signOut() {
   if (tok && window.google?.accounts?.oauth2) {
     try { google.accounts.oauth2.revoke(tok, () => {}); } catch(e) {}
   }
-  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid','ms_cgid','ms_dgid','ms_ggid');
+  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid','ms_cgid','ms_dgid','ms_ggid','ms_fgid','ms_mgid');
   Object.assign(S, { token:null, user:null, sheetId:null, data:[], contr:[], contrGid:null,
-                     diap:[], diapGid:null, growth:[], growthGid:null });
+                     diap:[], diapGid:null, growth:[], growthGid:null, feeds:[], feedGid:null, meds:[], medGid:null });
   showNav(false);
   showSyncBadge(false);
   renderAuth();
@@ -680,9 +717,9 @@ function signIn() {
 }
 
 function switchAccount() {
-  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid','ms_cgid','ms_dgid','ms_ggid');
+  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid','ms_cgid','ms_dgid','ms_ggid','ms_fgid','ms_mgid');
   Object.assign(S, { token:null, user:null, sheetId:null, data:[], contr:[], contrGid:null,
-                     diap:[], diapGid:null, growth:[], growthGid:null });
+                     diap:[], diapGid:null, growth:[], growthGid:null, feeds:[], feedGid:null, meds:[], medGid:null });
   signIn();
 }
 
@@ -720,9 +757,9 @@ async function afterAuth(forcedToken) {
     if (location.search.includes('action=add')) { go('add'); }
     else if (S.screen === 'contractions' || contrActive()) { go('contractions'); }
     else if (resumable.includes(S.screen)) { go(S.screen); }   // rientro dopo sessione scaduta
-    else { go(S.mode === 'bimbo' ? 'diapers' : 'home'); }
+    else { go(S.mode === 'bimbo' ? BABY_HOME : 'home'); }
     flushContrQueue();
-    flushDiapQueue();
+    flushBabyQueues();
   } catch(e) {
     console.error("Errore bloccante in afterAuth:", e);
     toast('Errore sincronizzazione: ' + e.message, 'err');
@@ -906,7 +943,7 @@ function go(screen) {
   if (!['add'].includes(screen)) { showNav(true); setNavActive(screen); }
   else showNav(false);
   const render = { home:renderHome, add:renderAdd, charts:renderCharts, contractions:renderContractions, history:renderHistory,
-                   diapers:renderDiapers, growth:renderGrowth, settings:renderSettings };
+                   diapers:renderDiapers, growth:renderGrowth, feeds:renderFeeds, meds:renderMeds, settings:renderSettings };
   (render[screen] || renderHome)();
   document.getElementById('content').scrollTop = 0;
 }
@@ -1846,6 +1883,8 @@ async function loadBaby() {
     console.warn('Foglio crescita non disponibile:', e.message);
     if (!isAuthErr(e)) { LS.del('ms_ggid'); S.growthGid = null; }
   }
+  await qtLoad(QT.feed);   // Poppate e Medicine: gestiscono da sé gli errori
+  await qtLoad(QT.med);
 }
 
 // ── PANNOLINI: dati ─────────────────────────────────────────────
@@ -2253,11 +2292,435 @@ function buildGrowthChart(tab) {
   });
 }
 
+// ═══════════════════════════════════════════════════════════════
+// SEZIONE BIMBO — Poppate e Medicine. Stesso schema dei Pannolini: ogni voce va
+// prima in una coda in localStorage e poi viene inviata al foglio (anche offline).
+// ═══════════════════════════════════════════════════════════════
+const FEED_SHEET   = 'Poppate';
+const FEED_HEADERS = ['Data','Ora','Tipo','Durata (min)','Quantità (ml)','Note','ID'];
+const MED_SHEET    = 'Medicine';
+const MED_HEADERS  = ['Data','Ora','Medicina','Note','ID'];
+const FEED = {
+  sx:  { label:'Seno sinistro', short:'Sinistro', ico:'🤱' },
+  dx:  { label:'Seno destro',   short:'Destro',   ico:'🤱' },
+  bib: { label:'Biberon',       short:'Biberon',  ico:'🍼' },
+};
+const DEFAULT_MEDS = ['Fermenti lattici', 'Vitamina D', 'Vitamina K'];
+
+function parseFeed(s) {
+  s = String(s || '').toLowerCase();
+  return s.includes('bib') ? 'bib' : /dest|dx/.test(s) ? 'dx' : 'sx';
+}
+function isBreast(f) { return f.tipo !== 'bib'; }
+function optNum(v) {
+  if (v == null || String(v).trim() === '') return null;
+  const n = parseNum(v);
+  return isNaN(n) || n <= 0 ? null : n;
+}
+// "2026-12-03" + "9:05" → epoch ms (gestisce ore senza zero iniziale, righe modificate a mano)
+function tsFrom(date, time) { return new Date(`${date}T${/^\d:/.test(time) ? '0' + time : time}`).getTime(); }
+// Orario da un <input type="time"> (vuoto = adesso; un orario "nel futuro" è di ieri)
+function timeInputTs(id) {
+  const now = Date.now(), tv = document.getElementById(id)?.value;
+  if (!tv) return now;
+  const [h, m] = tv.split(':').map(Number);
+  const d = new Date(); d.setHours(h, m, 0, 0);
+  if (d.getTime() > now + 60000) d.setDate(d.getDate() - 1);
+  return d.getTime();
+}
+
+// Medicine configurate (preferenza del dispositivo, come nome/sesso del bimbo)
+function medList() {
+  try { const v = JSON.parse(LS.get('ms_meds') || 'null'); if (Array.isArray(v)) return v; } catch(e) {}
+  return [...DEFAULT_MEDS];
+}
+function setMedList(l) { LS.set('ms_meds', JSON.stringify(l)); }
+
+// Schede "a coda": config per Poppate e Medicine
+const QT = {
+  feed: {
+    sheet:FEED_SHEET, headers:FEED_HEADERS, gidKey:'ms_fgid', qKey:'ms_feed_queue',
+    key:'feeds', gidProp:'feedGid', syncId:'feed-sync', noun:['poppata','poppate'], flushing:false,
+    row:   f => [localDate(f.ts), localTime(f.ts).slice(0,5), FEED[f.tipo].label, f.min ?? '', f.ml ?? '', f.note || '', f.id],
+    parse: x => ({ id:x[6], ts:tsFrom(x[0], x[1]), tipo:parseFeed(x[2]), min:optNum(x[3]), ml:optNum(x[4]), note:x[5] || '' }),
+  },
+  med: {
+    sheet:MED_SHEET, headers:MED_HEADERS, gidKey:'ms_mgid', qKey:'ms_med_queue',
+    key:'meds', gidProp:'medGid', syncId:'med-sync', noun:['somministrazione','somministrazioni'], flushing:false,
+    row:   m => [localDate(m.ts), localTime(m.ts).slice(0,5), m.med, m.note || '', m.id],
+    parse: x => ({ id:x[4], ts:tsFrom(x[0], x[1]), med:x[2] || '', note:x[3] || '' }),
+  },
+};
+function qtCol(c)   { return String.fromCharCode(64 + c.headers.length); }   // ultima colonna = ID
+function qtQueue(c) { try { return JSON.parse(LS.get(c.qKey) || '[]'); } catch(e) { return []; } }
+function qtSetQueue(c, q) { LS.set(c.qKey, JSON.stringify(q)); }
+async function qtEnsure(c) { S[c.gidProp] = await ensureTab(c.sheet, c.headers, c.gidKey, BABY_COLOR); }
+
+async function qtLoad(c) {
+  try {
+    await qtEnsure(c);
+    const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${c.sheet}!A2:${qtCol(c)}20000`);
+    const n = c.headers.length;
+    const rows = (r.values || []).filter(x => x[0] && x[1] && x[n-1]).map(c.parse).filter(e => !isNaN(e.ts));
+    const ids = new Set(rows.map(e => e.id));
+    S[c.key] = [...rows, ...qtQueue(c).filter(e => !ids.has(e.id))].sort((a,b) => a.ts - b.ts);
+  } catch(e) {
+    console.warn(`Foglio ${c.sheet} non disponibile:`, e.message);
+    if (!isAuthErr(e)) { LS.del(c.gidKey); S[c.gidProp] = null; }
+    S[c.key] = qtQueue(c).sort((a,b) => a.ts - b.ts);
+  }
+}
+
+async function qtFlush(c) {
+  const q = qtQueue(c);
+  if (c.flushing || !q.length || !S.sheetId || !S.token || !tokenValid()) { qtUpdateSync(c); return; }
+  c.flushing = true;
+  qtUpdateSync(c);
+  try {
+    if (S[c.gidProp] == null) await qtEnsure(c);
+    await gFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${c.sheet}!A:${qtCol(c)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      { method:'POST', quiet401:true, body: JSON.stringify({ values: q.map(c.row) }) }
+    );
+    const sent = new Set(q.map(e => e.id));
+    qtSetQueue(c, qtQueue(c).filter(e => !sent.has(e.id)));
+  } catch(e) {
+    console.warn(`Sync ${c.sheet} fallita:`, e.message);
+    if (!isAuthErr(e)) { LS.del(c.gidKey); S[c.gidProp] = null; }
+  } finally {
+    c.flushing = false;
+    qtUpdateSync(c);
+  }
+}
+function flushBabyQueues() { flushDiapQueue(); qtFlush(QT.feed); qtFlush(QT.med); }
+
+function qtAdd(c, e) {
+  try { navigator.vibrate?.(40); } catch(err) {}
+  qtSetQueue(c, [...qtQueue(c), e]);   // prima in coda locale: non si perde mai
+  S[c.key].push(e);
+  S[c.key].sort((a,b) => a.ts - b.ts);
+  qtFlush(c);
+}
+
+async function qtDelete(c, id) {
+  const q = qtQueue(c);
+  if (q.some(e => e.id === id)) {
+    qtSetQueue(c, q.filter(e => e.id !== id));   // mai arrivato su Sheets
+  } else {
+    if (S[c.gidProp] == null) await qtEnsure(c);
+    await deleteRowById(c.sheet, S[c.gidProp], qtCol(c), id);
+  }
+  S[c.key] = S[c.key].filter(e => e.id !== id);
+}
+
+function qtAskDelete(c, id, what, rerender) {
+  if (c.flushing) { toast('Sincronizzazione in corso, riprova tra un attimo'); return; }
+  const e = S[c.key].find(x => x.id === id);
+  if (!e || !confirm(`Eliminare ${what(e)} delle ${localTime(e.ts).slice(0,5)}?`)) return;
+  qtDelete(c, id)
+    .then(() => { toast('Eliminato','ok'); rerender(); })
+    .catch(err => toast('Errore: ' + err.message, 'err'));
+}
+
+function qtUpdateSync(c) {
+  const el = document.getElementById(c.syncId);
+  if (!el) return;
+  const n = qtQueue(c).length, noun = n > 1 ? c.noun[1] : c.noun[0];
+  if (!n) { el.innerHTML = '✓ Tutto salvato su Google Sheets'; return; }
+  if (c.flushing) { el.innerHTML = `⏳ Salvataggio di ${n} ${noun}…`; return; }
+  el.innerHTML = tokenValid()
+    ? `⏳ ${n} ${noun} in attesa di salvataggio <button onclick="qtFlush(QT.${c === QT.feed ? 'feed' : 'med'})">Riprova</button>`
+    : `⏳ ${n} ${noun} sul telefono, sessione scaduta <button onclick="signIn()">Riconnetti</button>`;
+}
+
+// Lista degli ultimi `days` giorni raggruppata per giorno
+function dayGroupedList(list, days, nouns, itemHtml) {
+  const d0 = new Date(dayStart(Date.now())); d0.setDate(d0.getDate() - (days - 1));
+  const from = d0.getTime();
+  const recent = list.filter(e => dayStart(e.ts) >= from).reverse();
+  const perDay = {};
+  recent.forEach(e => { const k = dayStart(e.ts); perDay[k] = (perDay[k] || 0) + 1; });
+  let out = '', cur = null;
+  for (const e of recent) {
+    const k = dayStart(e.ts);
+    if (k !== cur) { cur = k; out += `<div class="day-hdr">${dayLabel(k)} · ${perDay[k]} ${perDay[k] === 1 ? nouns[0] : nouns[1]}</div>`; }
+    out += itemHtml(e);
+  }
+  return out;
+}
+
+// ── POPPATE ─────────────────────────────────────────────────────
+function feedDesc(f) {
+  const extra = f.tipo === 'bib' ? (f.ml != null ? ` · ${Math.round(f.ml)} ml` : '')
+                                 : (f.min != null ? ` · ${Math.round(f.min)} min` : '');
+  return `${FEED[f.tipo].ico} ${FEED[f.tipo].label}${extra}`;
+}
+// Seno da proporre: l'opposto dell'ultimo usato
+function nextBreast() {
+  const lb = [...S.feeds].reverse().find(isBreast);
+  return lb ? (lb.tipo === 'sx' ? 'dx' : 'sx') : null;
+}
+
+function selectFeed(t) {
+  S.feedSel = t;
+  document.querySelectorAll('.feed-btn').forEach(b => b.classList.toggle('sel', b.dataset.t === t));
+  document.getElementById('f-min-box').style.display = t === 'bib' ? 'none' : 'block';
+  document.getElementById('f-ml-box').style.display  = t === 'bib' ? 'block' : 'none';
+}
+
+function addFeed() {
+  const tipo = S.feedSel;
+  if (!FEED[tipo]) { toast('Scegli seno sinistro, destro o biberon', 'err'); return; }
+  const minRaw = document.getElementById('f-min')?.value, mlRaw = document.getElementById('f-ml')?.value;
+  let min = null, ml = null;
+  if (tipo === 'bib') {
+    ml = optNum(mlRaw);
+    if (String(mlRaw || '').trim() && (ml == null || ml > 1000)) { toast('Quantità in ml non valida', 'err'); return; }
+  } else {
+    min = optNum(minRaw);
+    if (String(minRaw || '').trim() && (min == null || min > 300)) { toast('Durata in minuti non valida', 'err'); return; }
+  }
+  const ts = timeInputTs('f-time');
+  const last = S.feeds[S.feeds.length - 1];
+  if (!document.getElementById('f-time')?.value && last && last.tipo === tipo && Date.now() - last.ts < 5000) {
+    toast('Già registrata un attimo fa'); return;
+  }
+  const f = { id:newRowId(), ts, tipo, min: min != null ? Math.round(min) : null, ml: ml != null ? Math.round(ml) : null, note:'' };
+  qtAdd(QT.feed, f);
+  S.feedSel = null;   // la prossima volta riproponi il seno opposto
+  toast(`${feedDesc(f)} · ${localTime(ts).slice(0,5)}`, 'ok');
+  renderFeeds();
+}
+
+function renderFeeds() {
+  destroyCharts();
+  const now = Date.now(), today = dayStart(now);
+  const todayL = S.feeds.filter(f => f.ts >= today);
+  const nB = todayL.filter(isBreast).length, bibs = todayL.filter(f => !isBreast(f));
+  const mlTot = bibs.reduce((s, f) => s + (f.ml || 0), 0);
+  const last = S.feeds[S.feeds.length - 1];
+  const nb = nextBreast();
+  const sel = S.feedSel || (last && last.tipo === 'bib' ? 'bib' : (nb || 'sx'));
+  S.feedSel = sel;
+  const age = babyAge();
+  const pill = 'background:rgba(255,255,255,.2);color:#fff';
+
+  const lastTxt = last
+    ? `Ultima poppata ${fmtAgo(now - last.ts)} (${localTime(last.ts).slice(0,5)}, ${FEED[last.tipo].label.toLowerCase()})`
+    : 'Nessuna poppata registrata';
+
+  let list = dayGroupedList(S.feeds, 3, ['poppata','poppate'], f => `
+      <div class="h-item">
+        <div style="width:52px;flex-shrink:0;font-size:15px;font-weight:800;color:var(--ink)">${localTime(f.ts).slice(0,5)}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:700;color:var(--ink)">${feedDesc(f)}</div>
+          ${f.note ? `<div style="font-size:11px;color:var(--muted)">📝 ${esc(f.note)}</div>` : ''}
+        </div>
+        <button class="del-btn" onclick="askDeleteFeed('${esc(f.id)}')">🗑</button>
+      </div>`);
+  if (!list) list = `<div class="empty" style="padding:20px"><div class="ei">🍼</div><p>Nessuna poppata negli ultimi giorni.</p></div>`;
+
+  const btn = t => `<button class="feed-btn ${t} ${sel===t?'sel':''}" data-t="${t}" onclick="selectFeed('${t}')">
+      <span class="di">${FEED[t].ico}</span><span class="dl">${FEED[t].short}</span>${t === nb ? '<span class="fb-tag">prossimo</span>' : ''}</button>`;
+
+  html('content', `
+    <div class="hero">
+      <div class="hero-sub">${babyLabel()}${age ? ' · ' + age : ''}</div>
+      <div class="hero-week">Oggi: ${todayL.length} poppat${todayL.length===1?'a':'e'}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <span class="pill" style="${pill}">🤱 ${nB} al seno</span>
+        <span class="pill" style="${pill}">🍼 ${bibs.length} biberon${mlTot ? ` · ${mlTot} ml` : ''}</span>
+      </div>
+      <p style="color:rgba(255,255,255,.7);font-size:12px">${lastTxt}${nb ? ` · prossimo seno: <b>${FEED[nb].short.toLowerCase()}</b>` : ''}</p>
+    </div>
+
+    <div style="font-size:15px;font-weight:700;margin-bottom:10px">Registra una poppata</div>
+    <div class="diap-grid">${btn('sx')}${btn('dx')}${btn('bib')}</div>
+    <div class="feed-opts">
+      <div id="f-min-box" style="display:${sel==='bib'?'none':'block'}">
+        <label class="f-label">Durata (minuti, facoltativa)</label>
+        <input type="number" inputmode="numeric" min="1" max="300" class="f-input" id="f-min" placeholder="es. 15">
+      </div>
+      <div id="f-ml-box" style="display:${sel==='bib'?'block':'none'}">
+        <label class="f-label">Quantità (ml, facoltativa)</label>
+        <input type="number" inputmode="numeric" min="1" max="1000" class="f-input" id="f-ml" placeholder="es. 90">
+      </div>
+      <div>
+        <label class="f-label">Orario</label>
+        <input type="time" class="f-input" id="f-time">
+      </div>
+    </div>
+    <div style="font-size:11px;color:var(--muted);margin:-4px 0 12px;text-align:center">Orario vuoto = adesso</div>
+    <button class="btn btn-primary" onclick="addFeed()" style="margin-bottom:12px">Registra poppata</button>
+    <div class="contr-sync" id="feed-sync"></div>
+
+    ${S.feeds.length ? `
+    <div class="chart-card">
+      <div class="chart-ttl">Ultimi 7 giorni</div>
+      <canvas id="c-feed" height="190"></canvas>
+      <div class="legend">
+        <div class="leg-item"><div class="leg-dot" style="background:#D98C7A"></div>Seno sinistro</div>
+        <div class="leg-item"><div class="leg-dot" style="background:#A9617E"></div>Seno destro</div>
+        <div class="leg-item"><div class="leg-dot" style="background:#6FA3C8"></div>Biberon</div>
+      </div>
+    </div>` : ''}
+
+    ${list}
+    <div class="alert info" style="margin-top:10px">
+      📊 Ogni poppata è salvata nel foglio <b>Poppate</b> del tuo Google Sheets (anche offline: viene inviata appena possibile).
+    </div>
+    <div style="height:10px"></div>`);
+
+  qtUpdateSync(QT.feed);
+  buildFeedChart();
+}
+
+function askDeleteFeed(id) {
+  qtAskDelete(QT.feed, id, f => `la poppata (${FEED[f.tipo].label})`, () => { if (S.screen === 'feeds') renderFeeds(); });
+}
+
+function buildFeedChart() {
+  const ctx = document.getElementById('c-feed');
+  if (!ctx || !window.Chart) return;
+  const days = [dayStart(Date.now())];
+  for (let i = 0; i < 6; i++) { const d = new Date(days[0]); d.setDate(d.getDate() - 1); days.unshift(d.getTime()); }
+  const labels = days.map(s => new Date(s).toLocaleDateString('it-IT', { weekday:'short', day:'numeric' }));
+  const inDay = (s, f) => S.feeds.filter(x => x.ts >= s && x.ts < nextDay(s) && f(x));
+  const ml = days.map(s => inDay(s, x => !isBreast(x)).reduce((t, x) => t + (x.ml || 0), 0));
+  babyChart = new Chart(ctx, {
+    type:'bar',
+    data:{ labels, datasets:[
+      { label:'Sinistro', data:days.map(s => inDay(s, x => x.tipo === 'sx').length), backgroundColor:'#D98C7A', borderRadius:6 },
+      { label:'Destro',   data:days.map(s => inDay(s, x => x.tipo === 'dx').length), backgroundColor:'#A9617E', borderRadius:6 },
+      { label:'Biberon', data:days.map(s => inDay(s, x => !isBreast(x)).length),   backgroundColor:'#6FA3C8', borderRadius:6 },
+    ]},
+    options:{ ...chartBase,
+      plugins:{ ...chartBase.plugins, tooltip:{ callbacks:{
+        afterBody: items => ml[items[0].dataIndex] ? `Biberon: ${ml[items[0].dataIndex]} ml` : '' } } },
+      scales:{ x:{ ...chartBase.scales.x, stacked:true, grid:{ display:false } },
+               y:{ ...chartBase.scales.y, stacked:true, beginAtZero:true, ticks:{ ...chartBase.scales.y.ticks, precision:0 } } } },
+  });
+}
+
+// ── MEDICINE ────────────────────────────────────────────────────
+function addMed(i) {
+  const name = medList()[i];
+  if (!name) return;
+  const timed = !!document.getElementById('m-time')?.value;
+  const ts = timeInputTs('m-time');
+  const today = dayStart(Date.now());
+  const last = [...S.meds].reverse().find(m => m.med === name);
+  if (!timed && last && Date.now() - last.ts < 5000) { toast('Già registrata un attimo fa'); return; }
+  if (last && last.ts >= today && !confirm(`${name} è già stata registrata oggi alle ${localTime(last.ts).slice(0,5)}. Registrarla di nuovo?`)) return;
+  qtAdd(QT.med, { id:newRowId(), ts, med:name, note:'' });
+  toast(`💊 ${name} · ${localTime(ts).slice(0,5)}`, 'ok');
+  renderMeds();
+}
+
+function renderMeds() {
+  destroyCharts();
+  const now = Date.now(), today = dayStart(now);
+  const meds = medList();
+  const todayL = S.meds.filter(m => m.ts >= today);
+  const lastOf = name => [...S.meds].reverse().find(m => m.med === name);
+  const takenToday = meds.filter(n => todayL.some(m => m.med === n)).length;
+  const age = babyAge();
+
+  const buttons = meds.map((n, i) => {
+    const l = lastOf(n), done = l && l.ts >= today;
+    const sub = done ? `✓ Oggi alle ${localTime(l.ts).slice(0,5)}`
+              : l ? `Non ancora oggi · ultima ${fmtAgo(now - l.ts)}` : 'Mai registrata';
+    return `
+      <button class="med-btn ${done ? 'done' : ''}" onclick="addMed(${i})">
+        <span class="mi">${done ? '✅' : '💊'}</span>
+        <span style="flex:1;min-width:0;text-align:left">
+          <span class="mn">${esc(n)}</span>
+          <span class="ms">${sub}</span>
+        </span>
+        <span class="mp">＋</span>
+      </button>`;
+  }).join('');
+
+  let list = dayGroupedList(S.meds, 7, ['medicina','medicine'], m => `
+      <div class="h-item">
+        <div style="width:52px;flex-shrink:0;font-size:15px;font-weight:800;color:var(--ink)">${localTime(m.ts).slice(0,5)}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:700;color:var(--ink)">💊 ${esc(m.med)}</div>
+          ${m.note ? `<div style="font-size:11px;color:var(--muted)">📝 ${esc(m.note)}</div>` : ''}
+        </div>
+        <button class="del-btn" onclick="askDeleteMed('${esc(m.id)}')">🗑</button>
+      </div>`);
+  if (!list) list = `<div class="empty" style="padding:20px"><div class="ei">💊</div><p>Nessuna medicina registrata negli ultimi 7 giorni.</p></div>`;
+
+  html('content', `
+    <div class="hero">
+      <div class="hero-sub">${babyLabel()}${age ? ' · ' + age : ''}</div>
+      <div class="hero-week">Medicine di oggi</div>
+      <p style="color:rgba(255,255,255,.85);font-size:13px">${meds.length ? `${takenToday} di ${meds.length} già date oggi` : 'Nessuna medicina configurata'}</p>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+      <div style="font-size:15px;font-weight:700">Tocca quando la dai</div>
+      <button class="link-btn" onclick="go('settings')">⚙️ Configura</button>
+    </div>
+    ${meds.length ? `
+      <div class="med-list">${buttons}</div>
+      <div class="diap-time">🕒 Orario <input type="time" id="m-time"> <span>vuoto = adesso</span></div>`
+    : `<div class="empty" style="padding:20px"><div class="ei">💊</div><p>Aggiungi le medicine da dare (es. fermenti, vitamina D)<br>dalle <b>Impostazioni</b>.</p></div>`}
+    <div class="contr-sync" id="med-sync"></div>
+
+    ${list}
+    <div class="alert info" style="margin-top:10px">
+      📊 Ogni somministrazione è salvata nel foglio <b>Medicine</b> del tuo Google Sheets, con data e ora.
+    </div>
+    <div style="height:10px"></div>`);
+
+  qtUpdateSync(QT.med);
+}
+
+function askDeleteMed(id) {
+  qtAskDelete(QT.med, id, m => `${m.med}`, () => { if (S.screen === 'meds') renderMeds(); });
+}
+
+// Configurazione medicine (dalle Impostazioni)
+function addMedConfig() {
+  const inp = document.getElementById('med-new');
+  const name = (inp?.value || '').trim().replace(/\s+/g, ' ');
+  if (!name) { toast('Scrivi il nome della medicina', 'err'); return; }
+  const l = medList();
+  if (l.some(n => n.toLowerCase() === name.toLowerCase())) { toast('Già presente', 'err'); return; }
+  setMedList([...l, name]);
+  toast(`✓ ${name} aggiunta`, 'ok');
+  renderSettings();
+}
+function removeMedConfig(i) {
+  const l = medList();
+  if (!l[i] || !confirm(`Togliere "${l[i]}" dalle medicine? Lo storico già registrato resta nel foglio.`)) return;
+  l.splice(i, 1);
+  setMedList(l);
+  renderSettings();
+}
+function moveMedConfig(i, d) {
+  const l = medList(), j = i + d;
+  if (j < 0 || j >= l.length) return;
+  [l[i], l[j]] = [l[j], l[i]];
+  setMedList(l);
+  renderSettings();
+}
+
 // ── SCREEN: Impostazioni ────────────────────────────────────────
 function renderSettings() {
   destroyCharts();
   const on = babyOn();
-  const tabs = ['Rilevamenti', 'Contrazioni', ...(on ? ['Pannolini', 'Crescita'] : [])].map(t => `<b>${t}</b>`);
+  const tabs = ['Rilevamenti', 'Contrazioni', ...(on ? ['Poppate', 'Pannolini', 'Medicine', 'Crescita'] : [])].map(t => `<b>${t}</b>`);
+  const meds = medList();
+  const medRows = meds.map((n, i) => `
+      <div class="med-cfg">
+        <span style="flex:1;min-width:0">💊 ${esc(n)}</span>
+        <button onclick="moveMedConfig(${i},-1)" ${i===0?'disabled style="opacity:.35"':''} title="Su">▲</button>
+        <button onclick="moveMedConfig(${i},1)" ${i===meds.length-1?'disabled style="opacity:.35"':''} title="Giù">▼</button>
+        <button onclick="removeMedConfig(${i})" title="Togli">✕</button>
+      </div>`).join('');
   const tabsTxt = tabs.slice(0, -1).join(', ') + ' e ' + tabs[tabs.length - 1];
   const sheetUrl = S.sheetId ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(S.sheetId)}` : '';
 
@@ -2269,7 +2732,7 @@ function renderSettings() {
         <div style="flex:1">
           <div style="font-size:15px;font-weight:700">👶 Sezione bimbo</div>
           <div style="font-size:12px;color:var(--muted);line-height:1.5;margin-top:3px">
-            Cambi pannolino e crescita (peso e altezza) del bimbo, in una sezione separata.
+            Poppate, cambi pannolino, medicine e crescita (peso e altezza) del bimbo, in una sezione separata.
             Passi da una all'altra con 🤰 / 👶 in alto.
           </div>
         </div>
@@ -2296,6 +2759,19 @@ function renderSettings() {
       </div>` : ''}
     </div>
 
+    ${on ? `
+    <div class="card" style="margin-bottom:14px">
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px">💊 Medicine del bimbo</div>
+      <div style="font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:8px">
+        Le medicine da dare (es. fermenti, vitamina D, vitamina K). Compaiono come pulsanti nella schermata <b>Medicine</b>.
+      </div>
+      ${medRows || '<div style="font-size:13px;color:var(--muted);padding:6px 0">Nessuna medicina configurata.</div>'}
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <input type="text" class="f-input" id="med-new" placeholder="es. Vitamina D" style="flex:1" onkeydown="if(event.key==='Enter')addMedConfig()">
+        <button class="btn btn-primary" style="width:auto;padding:0 18px" onclick="addMedConfig()">Aggiungi</button>
+      </div>
+    </div>` : ''}
+
     <div class="card" style="margin-bottom:14px">
       <div style="font-size:15px;font-weight:700;margin-bottom:4px">📊 Dati</div>
       <div style="font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:12px">
@@ -2317,7 +2793,7 @@ async function toggleBaby(on) {
   if (on) {
     LS.set('ms_baby_on', '1');
     updateChrome();
-    toast('Preparo le schede Pannolini e Crescita…');
+    toast('Preparo le schede del bimbo…');
     await loadBaby();
     toast('✓ Sezione bimbo attiva: toccala con 👶 in alto', 'ok');
   } else {
@@ -2341,15 +2817,19 @@ function setBabySex(v) {
   toast(v === 'F' ? '🩷 Sezione bimba in rosa' : '💙 Sezione bimbo in azzurro', 'ok');
 }
 
-window.addEventListener('online', () => { flushContrQueue(); flushDiapQueue(); });
+window.addEventListener('online', () => { flushContrQueue(); flushBabyQueues(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (S.screen === 'contractions') {
     keepAwake();
     flushContrQueue();
-  } else if (S.screen === 'diapers' && S.chrome) {
-    flushDiapQueue();
-    renderDiapers();   // aggiorna "ultimo cambio X fa"
+  } else if (BABY_SCREENS.includes(S.screen) && S.chrome) {
+    flushBabyQueues();
+    // aggiorna "ultimo/a … X fa", senza perdere quanto già scritto nel form poppata
+    const typing = ['f-min','f-ml','f-time'].some(id => document.getElementById(id)?.value);
+    if (S.screen === 'diapers') renderDiapers();
+    else if (S.screen === 'meds') renderMeds();
+    else if (S.screen === 'feeds' && !typing) renderFeeds();
   }
 });
 

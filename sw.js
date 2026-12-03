@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v5'; // v5: sezione bimbo (pannolini, crescita) e impostazioni
+const CACHE_NAME = 'mammasalute-v6'; // v6: poppate e medicine del bimbo
 const STATIC_ASSETS = [
   './',
   'index.html',
