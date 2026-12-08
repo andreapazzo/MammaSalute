@@ -1961,10 +1961,11 @@ function addDiaper(tipo) {
     ts = d.getTime();
   } else {
     const last = S.diap[S.diap.length - 1];
-    if (last && last.tipo === tipo && now - last.ts < 5000) { toast('Già registrato un attimo fa'); return; }
+    if (last && last.tipo === tipo && now - last.ts < 5000 && !document.getElementById('d-note')?.value.trim()) { toast('Già registrato un attimo fa'); return; }
   }
   try { navigator.vibrate?.(40); } catch(e) {}
-  const d = { id:newRowId(), ts, tipo, note:'' };
+  const note = (document.getElementById('d-note')?.value || '').trim();
+  const d = { id:newRowId(), ts, tipo, note };
   setDiapQueue([...diapQueue(), d]);   // prima in coda locale: non si perde mai
   S.diap.push(d);
   S.diap.sort((a,b) => a.ts - b.ts);
@@ -2039,6 +2040,7 @@ function renderDiapers() {
       <button class="diap-btn entrambi" onclick="addDiaper('entrambi')"><span class="di">💧💩</span><span class="dl">Entrambi</span></button>
     </div>
     <div class="diap-time">🕒 Orario <input type="time" id="d-time"> <span>vuoto = adesso</span></div>
+    <input type="text" class="f-input" id="d-note" maxlength="200" placeholder="📝 Note (facoltative) — scrivile prima di toccare il pulsante" style="margin-bottom:10px">
     <div class="contr-sync" id="diap-sync"></div>
 
     ${S.diap.length ? `
@@ -2485,7 +2487,8 @@ function addFeed() {
   if (!document.getElementById('f-time')?.value && last && last.tipo === tipo && Date.now() - last.ts < 5000) {
     toast('Già registrata un attimo fa'); return;
   }
-  const f = { id:newRowId(), ts, tipo, min: min != null ? Math.round(min) : null, ml: ml != null ? Math.round(ml) : null, note:'' };
+  const note = (document.getElementById('f-note')?.value || '').trim();
+  const f = { id:newRowId(), ts, tipo, min: min != null ? Math.round(min) : null, ml: ml != null ? Math.round(ml) : null, note };
   qtAdd(QT.feed, f);
   S.feedSel = null;   // la prossima volta riproponi il seno opposto
   toast(`${feedDesc(f)} · ${localTime(ts).slice(0,5)}`, 'ok');
@@ -2548,6 +2551,10 @@ function renderFeeds() {
       <div>
         <label class="f-label">Orario</label>
         <input type="time" class="f-input" id="f-time">
+      </div>
+      <div style="grid-column:1/-1">
+        <label class="f-label">Note (facoltative)</label>
+        <input type="text" class="f-input" id="f-note" maxlength="200" placeholder="es. rigurgito, si è addormentata…">
       </div>
     </div>
     <div style="font-size:11px;color:var(--muted);margin:-4px 0 12px;text-align:center">Orario vuoto = adesso</div>
@@ -2825,9 +2832,9 @@ document.addEventListener('visibilitychange', () => {
     flushContrQueue();
   } else if (BABY_SCREENS.includes(S.screen) && S.chrome) {
     flushBabyQueues();
-    // aggiorna "ultimo/a … X fa", senza perdere quanto già scritto nel form poppata
-    const typing = ['f-min','f-ml','f-time'].some(id => document.getElementById(id)?.value);
-    if (S.screen === 'diapers') renderDiapers();
+    // aggiorna "ultimo/a … X fa", senza perdere quanto già scritto nei form
+    const typing = ['f-min','f-ml','f-time','f-note','d-time','d-note'].some(id => document.getElementById(id)?.value);
+    if (S.screen === 'diapers' && !typing) renderDiapers();
     else if (S.screen === 'meds') renderMeds();
     else if (S.screen === 'feeds' && !typing) renderFeeds();
   }
