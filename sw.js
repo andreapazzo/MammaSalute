@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v8'; // v8: poppate con ora di fine
+const CACHE_NAME = 'mammasalute-v9'; // v9: timer poppata
 const STATIC_ASSETS = [
   './',
   'index.html',
