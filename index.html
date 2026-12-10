@@ -411,6 +411,7 @@ const CLIENT_ID = '515219225709-50f4b06varb5b7ld8q453j6qffevs27l.apps.googleuser
 
 const SCOPES    = 'openid email profile https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file';
 const FILE_NAME = 'MammaSalute - Monitoraggio Gravidanza';
+const MAIN_SHEET = 'Rilevamenti';
 const HEADERS   = ['Data','Settimana','Peso (kg)','Sistolica (mmHg)','Diastolica (mmHg)','Note','ID','Circonferenza (cm)'];
 
 // ── State ───────────────────────────────────────────────────────
@@ -437,7 +438,54 @@ const S = {
   feedSel: null,      // tipo di poppata selezionato nel form
   meds: [],           // [{id,ts,med,note}] — medicine date al bimbo, ordinate per ts
   medGid: null,       // sheetId (gid) del foglio "Medicine"
+  prefs: {},          // preferenze del foglio attivo (scheda "Impostazioni"): baby_on, baby_name, baby_sex, baby_birth, meds
 };
+
+// ── Più fogli sullo stesso dispositivo ──────────────────────────
+// ms_sid = foglio attivo; ms_sheets = elenco dei fogli noti [{id,title,trash}]
+// (trash = l'app può spostarlo nel cestino di Drive: file creato dall'app e di cui si è proprietari).
+// Code offline, contrazione in corso e cache preferenze sono per foglio: chiave `base:<sheetId>`.
+function sk(base, sid = S.sheetId) { return base + ':' + sid; }
+
+function sheetList() {
+  try { const v = JSON.parse(LS.get('ms_sheets') || '[]'); return Array.isArray(v) ? v : []; } catch(e) { return []; }
+}
+function setSheetList(l) { LS.set('ms_sheets', JSON.stringify(l)); }
+function rememberSheet(id, title, trash) {
+  const l = sheetList();
+  let e = l.find(x => x.id === id);
+  if (!e) { e = { id, title: title || FILE_NAME, trash: !!trash }; l.push(e); }
+  if (title) e.title = title;
+  if (typeof trash === 'boolean') e.trash = trash;
+  setSheetList(l);
+}
+function sheetTitle(id = S.sheetId) { return sheetList().find(x => x.id === id)?.title || FILE_NAME; }
+
+const QUEUE_KEYS = ['ms_contr_queue', 'ms_diap_queue', 'ms_feed_queue', 'ms_med_queue'];
+function pendingCount(sid) {
+  return QUEUE_KEYS.reduce((n, k) => { try { return n + (JSON.parse(LS.get(sk(k, sid)) || '[]').length || 0); } catch(e) { return n; } }, 0);
+}
+// Dimentica un foglio su questo dispositivo (il file su Drive non viene toccato)
+function forgetSheet(id) {
+  setSheetList(sheetList().filter(x => x.id !== id));
+  LS.del(...QUEUE_KEYS.map(k => sk(k, id)), sk('ms_contr_active', id), sk('ms_prefs', id), sk('ms_prefs_dirty', id));
+}
+// Versioni precedenti: code non legate a un foglio → le assegna al foglio in uso
+function migrateLegacyQueues(sid) {
+  if (!sid) return;
+  for (const k of QUEUE_KEYS) {
+    const old = LS.get(k);
+    if (old == null) continue;
+    try {
+      const a = JSON.parse(old) || [], cur = JSON.parse(LS.get(sk(k, sid)) || '[]');
+      const ids = new Set(cur.map(e => e.id));
+      LS.set(sk(k, sid), JSON.stringify([...cur, ...a.filter(e => !ids.has(e.id))]));
+    } catch(e) {}
+    LS.del(k);
+  }
+  const act = LS.get('ms_contr_active');
+  if (act) { LS.set(sk('ms_contr_active', sid), act); LS.del('ms_contr_active'); }
+}
 
 let pesoChart = null, presChart = null, circChart = null, babyChart = null;
 
@@ -450,9 +498,17 @@ const NAV = {
 const BABY_SCREENS = NAV.bimbo.map(n => n[0]);
 const BABY_HOME = BABY_SCREENS[0];
 
-function babyOn()   { return LS.get('ms_baby_on') === '1'; }
-function babyName() { return LS.get('ms_baby_name') || ''; }
-function babyGirl() { return LS.get('ms_baby_sex') === 'F'; }   // 'M' | 'F' | non impostato (= azzurro)
+function pref(k)    { return String(S.prefs?.[k] ?? ''); }
+function babyOn()   { return /^(1|s[iì]|true|x)$/i.test(pref('baby_on').trim()); }
+function babyName() { return pref('baby_name').trim(); }
+function babySex()  { const v = pref('baby_sex').trim().toUpperCase(); return v.startsWith('F') ? 'F' : v.startsWith('M') ? 'M' : ''; }
+function babyGirl() { return babySex() === 'F'; }   // 'M' | 'F' | non impostato (= azzurro)
+// Data di nascita in ISO (accetta anche gg/mm/aaaa se modificata a mano nel foglio)
+function babyBirth() {
+  const v = pref('baby_birth').trim();
+  const m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  return m ? `${m[3]}-${pad2(m[2])}-${pad2(m[1])}` : v;
+}
 function babyAccent() { return babyGirl() ? '#C25B84' : '#4F81A6'; }
 function babyLabel()  { return babyName() ? esc(babyName()) : (babyGirl() ? 'La tua bimba' : 'Il tuo bimbo'); }
 
@@ -606,14 +662,28 @@ function startAuth() {
   renderAuth();
 }
 
+// Svuota i dati del foglio in memoria (cambio foglio / logout)
+function resetSheetData() {
+  Object.assign(S, { data:[], contr:[], contrGid:null, diap:[], diapGid:null, growth:[], growthGid:null,
+                     feeds:[], feedGid:null, meds:[], medGid:null, form: freshForm() });
+}
+
+// Dimentica account, elenco fogli e preferenze in cache (le code non inviate restano sul telefono)
+function clearAccountState() {
+  sheetList().forEach(x => LS.del(sk('ms_prefs', x.id), sk('ms_prefs_dirty', x.id)));
+  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid','ms_sheets','ms_cgid','ms_dgid','ms_ggid','ms_fgid','ms_mgid','ms_pgid','ms_rgid');
+  Object.assign(S, { token:null, user:null, sheetId:null, prefs:{}, prefsSid:null });
+  resetSheetData();
+  setMode(S.mode);   // senza preferenze la sezione bimbo è spenta
+}
+
 function signOut() {
   const tok = S.token;
   if (tok && window.google?.accounts?.oauth2) {
     try { google.accounts.oauth2.revoke(tok, () => {}); } catch(e) {}
   }
-  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid','ms_cgid','ms_dgid','ms_ggid','ms_fgid','ms_mgid');
-  Object.assign(S, { token:null, user:null, sheetId:null, data:[], contr:[], contrGid:null,
-                     diap:[], diapGid:null, growth:[], growthGid:null, feeds:[], feedGid:null, meds:[], medGid:null });
+  clearAccountState();
+  setChrome(false);
   showNav(false);
   showSyncBadge(false);
   renderAuth();
@@ -664,7 +734,9 @@ async function gFetch(url, opts={}) {
       else setTimeout(sessionExpired, 0);
     }
     
-    throw new Error(errMsg);
+    const err = new Error(errMsg);
+    err.status = res.status;
+    throw err;
   }
 
   return res.json();
@@ -699,10 +771,12 @@ function signIn() {
         console.warn("Userinfo fallito o non critico:", e.message);
         S.user = S.user || { name: 'Utente', email:'' };
       }
-      // Account diverso dal precedente: il foglio memorizzato non è suo
+      // Account diverso dal precedente: i fogli memorizzati non sono suoi
       if (prevEmail && S.user.email && prevEmail !== S.user.email) {
-        S.sheetId = null;
-        LS.del('ms_sid');
+        const u = S.user, tok = S.token;
+        clearAccountState();
+        S.user = u;
+        saveToken(tok, resp.expires_in);
       }
       LS.set('ms_usr', JSON.stringify(S.user));
 
@@ -717,13 +791,11 @@ function signIn() {
 }
 
 function switchAccount() {
-  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid','ms_cgid','ms_dgid','ms_ggid','ms_fgid','ms_mgid');
-  Object.assign(S, { token:null, user:null, sheetId:null, data:[], contr:[], contrGid:null,
-                     diap:[], diapGid:null, growth:[], growthGid:null, feeds:[], feedGid:null, meds:[], medGid:null });
+  clearAccountState();
   signIn();
 }
 
-async function afterAuth(forcedToken) {
+async function afterAuth(forcedToken, retried) {
   renderLoading('Connessione a Google Sheets…');
   
   // Se passiamo un token fresco, assicuriamoci che lo stato globale lo veda subito
@@ -734,9 +806,18 @@ async function afterAuth(forcedToken) {
   try {
     console.log("Esecuzione findOrCreate con token:", S.token ? S.token.substring(0, 10) + "..." : "VUOTO!");
     await findOrCreate();
-    
+    migrateLegacyQueues(S.sheetId);
+    if (S.prefsSid !== S.sheetId) {   // primo accesso: preferenze in cache (o delle versioni precedenti)
+      S.prefs = prefsCache(S.sheetId) || legacyPrefs() || {};
+      S.prefsSid = S.sheetId;
+    }
+
     console.log("Esecuzione loadData...");
     await loadData();
+    refreshSheetMeta();   // titolo del file e permesso di cestinarlo, in background
+
+    await loadPrefs();    // preferenze del foglio (sezione bimbo, nome, medicine…)
+    setMode(S.mode);
 
     // Contrazioni: un errore qui non deve bloccare l'app (restano in coda locale)
     try {
@@ -760,54 +841,81 @@ async function afterAuth(forcedToken) {
     else { go(S.mode === 'bimbo' ? BABY_HOME : 'home'); }
     flushContrQueue();
     flushBabyQueues();
+    flushPrefs();
   } catch(e) {
     console.error("Errore bloccante in afterAuth:", e);
+    // Foglio in uso non più accessibile (eliminato o condivisione tolta): passa a un altro
+    if (!retried && S.sheetId && (e.status === 404 || e.status === 403)) {
+      const bad = S.sheetId, title = sheetTitle(bad);
+      const other = sheetList().find(x => x.id !== bad);
+      S.sheetId = other ? other.id : null;
+      if (S.sheetId) LS.set('ms_sid', S.sheetId); else LS.del('ms_sid');
+      resetSheetData();
+      S.prefs = S.sheetId ? (prefsCache(S.sheetId) || {}) : {};
+      S.prefsSid = S.sheetId;
+      setTimeout(() => toast(`Il foglio "${title}" non è più accessibile: ` +
+        (other ? `ora usi "${other.title}"` : 'ne uso uno nuovo'), 'err'), 300);
+      return afterAuth(undefined, true);
+    }
     toast('Errore sincronizzazione: ' + e.message, 'err');
     renderAuth();
   }
 }
 
 async function findOrCreate() {
-  if (S.sheetId) return;
-  const sid = LS.get('ms_sid');
-  if (sid) { S.sheetId = sid; return; }
+  if (!S.sheetId) S.sheetId = LS.get('ms_sid') || null;
+  if (S.sheetId) { rememberSheet(S.sheetId); return; }
 
-  // Cerca file esistente
-  const q = encodeURIComponent(`name='${FILE_NAME}' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`);
-  
-  console.log("Chiamata Drive API in corso...");
-  const lst = await gFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&pageSize=1`);
-  console.log("Risposta Drive API ricevuta:", lst);
-
-  if (lst.files?.length) {
-    S.sheetId = lst.files[0].id;
+  // Primo accesso sul dispositivo: cerca i file creati dall'app (drive.file vede solo quelli)
+  const q = encodeURIComponent(`name contains 'MammaSalute' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false`);
+  const lst = await gFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,capabilities(canTrash))&orderBy=modifiedTime%20desc&pageSize=20`);
+  const files = lst.files || [];
+  files.forEach(f => rememberSheet(f.id, f.name, !!f.capabilities?.canTrash));
+  const pick = files.find(f => f.name === FILE_NAME) || files[0];
+  if (pick) {
+    S.sheetId = pick.id;
     LS.set('ms_sid', S.sheetId);
     await ensureHeaders();
     return;
   }
 
-  // Crea nuovo se non esiste
-  console.log("File non trovato. Creazione nuovo foglio di calcolo...");
+  // Nessun file: crea quello predefinito
+  S.sheetId = await createSheet(FILE_NAME);
+  LS.set('ms_sid', S.sheetId);
+}
+
+// Crea un nuovo file Google Sheets con la scheda Rilevamenti e ne restituisce l'ID
+async function createSheet(title) {
   const cr = await gFetch('https://sheets.googleapis.com/v4/spreadsheets', {
     method: 'POST',
     body: JSON.stringify({
-      properties: { title: FILE_NAME, locale: 'it_IT' },
-      sheets: [{ properties: { title: 'Rilevamenti', sheetId: 0 } }],
+      properties: { title, locale: 'it_IT' },
+      sheets: [{ properties: { title: MAIN_SHEET, sheetId: 0 } }],
     }),
   });
-  S.sheetId = cr.spreadsheetId;
-  LS.set('ms_sid', S.sheetId);
+  await setupMainTab(cr.spreadsheetId, 0);
+  rememberSheet(cr.spreadsheetId, title, true);
+  return cr.spreadsheetId;
+}
 
-  // Inserimento Header
-  await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A1:H1?valueInputOption=RAW`,
+// Aggiunge la scheda Rilevamenti a un file esistente che non ce l'ha
+async function addMainTab(sid) {
+  const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}:batchUpdate`, {
+    method:'POST', body: JSON.stringify({ requests:[{ addSheet:{ properties:{ title: MAIN_SHEET } } }] }),
+  });
+  await setupMainTab(sid, r.replies[0].addSheet.properties.sheetId);
+}
+
+// Intestazioni e formattazione della scheda Rilevamenti (gid = sheetId della scheda)
+async function setupMainTab(sid, gid) {
+  await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${MAIN_SHEET}!A1:H1?valueInputOption=RAW`,
     { method:'PUT', body: JSON.stringify({ values:[HEADERS] }) });
 
-  // Formattazione
-  await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}:batchUpdate`, {
+  await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}:batchUpdate`, {
     method: 'POST',
     body: JSON.stringify({ requests:[
       { repeatCell:{
-          range:{ sheetId:0, startRowIndex:0, endRowIndex:1, startColumnIndex:0, endColumnIndex:8 },
+          range:{ sheetId:gid, startRowIndex:0, endRowIndex:1, startColumnIndex:0, endColumnIndex:8 },
           cell:{ userEnteredFormat:{
             backgroundColor:{ red:.757, green:.643, blue:.722 },
             textFormat:{ bold:true, foregroundColor:{ red:1,green:1,blue:1 } },
@@ -816,21 +924,21 @@ async function findOrCreate() {
           fields:'userEnteredFormat',
       }},
       { updateSheetProperties:{
-          properties:{ sheetId:0, gridProperties:{ frozenRowCount:1 }},
+          properties:{ sheetId:gid, gridProperties:{ frozenRowCount:1 }},
           fields:'gridProperties.frozenRowCount',
       }},
       { updateDimensionProperties:{
-          range:{ sheetId:0, dimension:'COLUMNS', startIndex:0, endIndex:6 },
+          range:{ sheetId:gid, dimension:'COLUMNS', startIndex:0, endIndex:6 },
           properties:{ pixelSize:130 },
           fields:'pixelSize',
       }},
       { updateDimensionProperties:{
-          range:{ sheetId:0, dimension:'COLUMNS', startIndex:6, endIndex:7 },
+          range:{ sheetId:gid, dimension:'COLUMNS', startIndex:6, endIndex:7 },
           properties:{ hiddenByUser:true },
           fields:'hiddenByUser',
       }},
       { updateDimensionProperties:{
-          range:{ sheetId:0, dimension:'COLUMNS', startIndex:7, endIndex:8 },
+          range:{ sheetId:gid, dimension:'COLUMNS', startIndex:7, endIndex:8 },
           properties:{ pixelSize:130 },
           fields:'pixelSize',
       }},
@@ -838,23 +946,36 @@ async function findOrCreate() {
   });
 }
 
-async function ensureHeaders() {
+// gid della scheda Rilevamenti (0 nei file creati dall'app, diverso se aggiunta a un file esistente)
+async function mainGid() {
   try {
-    const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A1:H1`);
+    const c = JSON.parse(LS.get('ms_rgid') || 'null');
+    if (c && c.sid === S.sheetId) return c.gid;
+  } catch(e) {}
+  const meta = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}?fields=sheets.properties(sheetId,title)`);
+  const f = (meta.sheets || []).find(x => x.properties.title === MAIN_SHEET);
+  if (!f) throw new Error('Scheda Rilevamenti non trovata');
+  LS.set('ms_rgid', JSON.stringify({ sid:S.sheetId, gid:f.properties.sheetId }));
+  return f.properties.sheetId;
+}
+
+async function ensureHeaders(sid = S.sheetId) {
+  try {
+    const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Rilevamenti!A1:H1`);
     if (!r.values?.length) {
-      await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A1:H1?valueInputOption=RAW`,
+      await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Rilevamenti!A1:H1?valueInputOption=RAW`,
         { method:'PUT', body:JSON.stringify({ values:[HEADERS] }) });
       return;
     }
     const len = r.values[0].length;
     if (len < 7) {
       // Foglio esistente creato prima dell'introduzione della colonna ID: la aggiunge
-      await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!G1?valueInputOption=RAW`,
+      await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Rilevamenti!G1?valueInputOption=RAW`,
         { method:'PUT', body:JSON.stringify({ values:[['ID']] }) });
     }
     if (len < 8) {
       // Foglio esistente creato prima dell'introduzione della circonferenza: la aggiunge
-      await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!H1?valueInputOption=RAW`,
+      await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Rilevamenti!H1?valueInputOption=RAW`,
         { method:'PUT', body:JSON.stringify({ values:[['Circonferenza (cm)']] }) });
     }
   } catch(e){}
@@ -920,10 +1041,11 @@ async function deleteEntry(rowId) {
   const rows = r.values||[];
   const idx  = rows.findIndex((row,i) => i>0 && row[0]===rowId);
   if (idx<0) return;
+  const gid  = await mainGid();
   await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}:batchUpdate`, {
     method:'POST',
     body: JSON.stringify({ requests:[{
-      deleteDimension:{ range:{ sheetId:0, dimension:'ROWS', startIndex:idx, endIndex:idx+1 }}
+      deleteDimension:{ range:{ sheetId:gid, dimension:'ROWS', startIndex:idx, endIndex:idx+1 }}
     }]}),
   });
 }
@@ -1517,9 +1639,9 @@ function localDate(ms) { const d=new Date(ms); return `${d.getFullYear()}-${pad2
 function localTime(ms) { const d=new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`; }
 function fmtDur(sec) { sec=Math.max(0,Math.round(sec)); return `${Math.floor(sec/60)}:${pad2(sec%60)}`; }
 
-function contrActive() { const v = Number(LS.get('ms_contr_active')); return v > 0 ? v : null; }
-function contrQueue() { try { return JSON.parse(LS.get('ms_contr_queue') || '[]'); } catch(e) { return []; } }
-function setContrQueue(q) { LS.set('ms_contr_queue', JSON.stringify(q)); }
+function contrActive() { const v = Number(LS.get(sk('ms_contr_active'))); return v > 0 ? v : null; }
+function contrQueue(sid = S.sheetId) { try { return JSON.parse(LS.get(sk('ms_contr_queue', sid)) || '[]'); } catch(e) { return []; } }
+function setContrQueue(q, sid = S.sheetId) { LS.set(sk('ms_contr_queue', sid), JSON.stringify(q)); }
 function contrRow(c) { return [localDate(c.start), localTime(c.start), localTime(c.end), c.dur, c.freq ?? '', c.id]; }
 
 // Trova o crea una scheda nel file dell'utente e ne restituisce il gid (cache in
@@ -1602,18 +1724,19 @@ async function loadContractions() {
 }
 
 async function flushContrQueue() {
-  const q = contrQueue();
-  if (contrFlushing || !q.length || !S.sheetId || !S.token || !tokenValid()) { updateContrSync(); return; }
+  const sid = S.sheetId, q = contrQueue(sid);
+  if (contrFlushing || !q.length || !sid || !S.token || !tokenValid()) { updateContrSync(); return; }
   contrFlushing = true;
   updateContrSync();
   try {
     if (S.contrGid == null) await ensureContrSheet();
+    if (S.sheetId !== sid) return;   // cambio foglio in corso: la coda resta del suo foglio
     await gFetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${CONTR_SHEET}!A:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${CONTR_SHEET}!A:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
       { method:'POST', quiet401:true, body: JSON.stringify({ values: q.map(contrRow) }) }
     );
     const sent = new Set(q.map(c => c.id));
-    setContrQueue(contrQueue().filter(c => !sent.has(c.id)));
+    setContrQueue(contrQueue(sid).filter(c => !sent.has(c.id)), sid);
   } catch(e) {
     console.warn('Sync contrazioni fallita:', e.message);
     if (!/^HTTP 401|invalid authentication|credentials/i.test(e.message)) {
@@ -1664,11 +1787,11 @@ function toggleContraction() {
   const now = Date.now(), act = contrActive();
   try { navigator.vibrate?.(act ? [30,60,30] : 40); } catch(e) {}
   if (!act) {
-    LS.set('ms_contr_active', String(now));
+    LS.set(sk('ms_contr_active'), String(now));
     renderContractions();
     return;
   }
-  LS.del('ms_contr_active');
+  LS.del(sk('ms_contr_active'));
   const dur = Math.round((now - act) / 1000);
   if (dur < 3) { toast('Troppo breve, non salvata'); renderContractions(); return; }
   const prev = S.contr[S.contr.length - 1];
@@ -1682,7 +1805,7 @@ function toggleContraction() {
 }
 
 function cancelContraction() {
-  LS.del('ms_contr_active');
+  LS.del(sk('ms_contr_active'));
   renderContractions();
 }
 
@@ -1846,7 +1969,7 @@ function dayLabel(ms) {
 
 // Età del bimbo alla data `atIso` (default oggi), se è impostata la data di nascita
 function babyAge(atIso) {
-  const birth = LS.get('ms_baby_birth');
+  const birth = babyBirth();
   if (!birth) return '';
   const b = new Date(birth + 'T00:00:00'), a = new Date((atIso || localDate(Date.now())) + 'T00:00:00');
   const days = Math.round((a - b) / 86400000);
@@ -1888,8 +2011,8 @@ async function loadBaby() {
 }
 
 // ── PANNOLINI: dati ─────────────────────────────────────────────
-function diapQueue() { try { return JSON.parse(LS.get('ms_diap_queue') || '[]'); } catch(e) { return []; } }
-function setDiapQueue(q) { LS.set('ms_diap_queue', JSON.stringify(q)); }
+function diapQueue(sid = S.sheetId) { try { return JSON.parse(LS.get(sk('ms_diap_queue', sid)) || '[]'); } catch(e) { return []; } }
+function setDiapQueue(q, sid = S.sheetId) { LS.set(sk('ms_diap_queue', sid), JSON.stringify(q)); }
 function diapRow(d) { return [localDate(d.ts), localTime(d.ts).slice(0,5), DIAP[d.tipo].label, d.note || '', d.id]; }
 
 async function loadDiapers() {
@@ -1906,18 +2029,19 @@ async function loadDiapers() {
 }
 
 async function flushDiapQueue() {
-  const q = diapQueue();
-  if (diapFlushing || !q.length || !S.sheetId || !S.token || !tokenValid()) { updateDiapSync(); return; }
+  const sid = S.sheetId, q = diapQueue(sid);
+  if (diapFlushing || !q.length || !sid || !S.token || !tokenValid()) { updateDiapSync(); return; }
   diapFlushing = true;
   updateDiapSync();
   try {
     if (S.diapGid == null) await ensureDiapSheet();
+    if (S.sheetId !== sid) return;
     await gFetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${DIAP_SHEET}!A:E:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${DIAP_SHEET}!A:E:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
       { method:'POST', quiet401:true, body: JSON.stringify({ values: q.map(diapRow) }) }
     );
     const sent = new Set(q.map(d => d.id));
-    setDiapQueue(diapQueue().filter(d => !sent.has(d.id)));
+    setDiapQueue(diapQueue(sid).filter(d => !sent.has(d.id)), sid);
   } catch(e) {
     console.warn('Sync pannolini fallita:', e.message);
     if (!isAuthErr(e)) { LS.del('ms_dgid'); S.diapGid = null; }
@@ -2331,12 +2455,12 @@ function timeInputTs(id) {
   return d.getTime();
 }
 
-// Medicine configurate (preferenza del dispositivo, come nome/sesso del bimbo)
+// Medicine configurate (preferenza del foglio, una per riga; non impostata = predefinite)
 function medList() {
-  try { const v = JSON.parse(LS.get('ms_meds') || 'null'); if (Array.isArray(v)) return v; } catch(e) {}
-  return [...DEFAULT_MEDS];
+  if (!('meds' in S.prefs)) return [...DEFAULT_MEDS];
+  return pref('meds').split('\n').map(x => x.trim()).filter(Boolean);
 }
-function setMedList(l) { LS.set('ms_meds', JSON.stringify(l)); }
+function setMedList(l) { setPref('meds', l.join('\n')); }
 
 // Schede "a coda": config per Poppate e Medicine
 const QT = {
@@ -2354,8 +2478,8 @@ const QT = {
   },
 };
 function qtCol(c)   { return String.fromCharCode(64 + c.headers.length); }   // ultima colonna = ID
-function qtQueue(c) { try { return JSON.parse(LS.get(c.qKey) || '[]'); } catch(e) { return []; } }
-function qtSetQueue(c, q) { LS.set(c.qKey, JSON.stringify(q)); }
+function qtQueue(c, sid = S.sheetId) { try { return JSON.parse(LS.get(sk(c.qKey, sid)) || '[]'); } catch(e) { return []; } }
+function qtSetQueue(c, q, sid = S.sheetId) { LS.set(sk(c.qKey, sid), JSON.stringify(q)); }
 async function qtEnsure(c) { S[c.gidProp] = await ensureTab(c.sheet, c.headers, c.gidKey, BABY_COLOR); }
 
 async function qtLoad(c) {
@@ -2374,18 +2498,19 @@ async function qtLoad(c) {
 }
 
 async function qtFlush(c) {
-  const q = qtQueue(c);
-  if (c.flushing || !q.length || !S.sheetId || !S.token || !tokenValid()) { qtUpdateSync(c); return; }
+  const sid = S.sheetId, q = qtQueue(c, sid);
+  if (c.flushing || !q.length || !sid || !S.token || !tokenValid()) { qtUpdateSync(c); return; }
   c.flushing = true;
   qtUpdateSync(c);
   try {
     if (S[c.gidProp] == null) await qtEnsure(c);
+    if (S.sheetId !== sid) return;
     await gFetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${c.sheet}!A:${qtCol(c)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${c.sheet}!A:${qtCol(c)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
       { method:'POST', quiet401:true, body: JSON.stringify({ values: q.map(c.row) }) }
     );
     const sent = new Set(q.map(e => e.id));
-    qtSetQueue(c, qtQueue(c).filter(e => !sent.has(e.id)));
+    qtSetQueue(c, qtQueue(c, sid).filter(e => !sent.has(e.id)), sid);
   } catch(e) {
     console.warn(`Sync ${c.sheet} fallita:`, e.message);
     if (!isAuthErr(e)) { LS.del(c.gidKey); S[c.gidProp] = null; }
@@ -2715,11 +2840,267 @@ function moveMedConfig(i, d) {
   renderSettings();
 }
 
+// ═══════════════════════════════════════════════════════════════
+// PREFERENZE DEL FOGLIO — scheda "Impostazioni"
+// Sezione bimbo, nome, sesso, data di nascita e medicine stanno nel foglio:
+// chi usa lo stesso file (es. mamma e papà) le condivide, e ogni foglio
+// (es. un secondo figlio) ha le sue. Copia in cache per foglio in localStorage
+// (ms_prefs:<sid>); ms_prefs_dirty:<sid> = modifiche non ancora salvate.
+// ═══════════════════════════════════════════════════════════════
+const PREFS_SHEET   = 'Impostazioni';
+const PREFS_HEADERS = ['Impostazione', 'Valore', 'Chiave'];   // Chiave (ultima colonna) viene nascosta
+const PREFS_COLOR   = { red:.55, green:.55, blue:.6 };
+const PREF_DEFS = [
+  ['baby_on',    'Sezione bimbo attiva (Sì/No)'],
+  ['baby_name',  'Nome del bimbo'],
+  ['baby_sex',   'Sesso (M/F)'],
+  ['baby_birth', 'Data di nascita (aaaa-mm-gg)'],
+  ['meds',       'Medicine (una per riga)'],
+];
+let prefsPushing = false, prefsAgain = false;
+
+function prefsCache(sid) {
+  try { const v = JSON.parse(LS.get(sk('ms_prefs', sid)) || 'null'); return v && typeof v === 'object' ? v : null; } catch(e) { return null; }
+}
+function savePrefsCache() { if (S.sheetId) LS.set(sk('ms_prefs'), JSON.stringify(S.prefs)); }
+
+// Preferenze salvate sul dispositivo dalle versioni precedenti (da migrare nel foglio)
+const LEGACY_PREF_KEYS = ['ms_baby_on', 'ms_baby_name', 'ms_baby_sex', 'ms_baby_birth', 'ms_meds'];
+function legacyPrefs() {
+  if (!LEGACY_PREF_KEYS.some(k => LS.get(k) != null)) return null;
+  const p = {};
+  if (LS.get('ms_baby_on') != null)    p.baby_on    = LS.get('ms_baby_on') === '1' ? 'Sì' : 'No';
+  if (LS.get('ms_baby_name') != null)  p.baby_name  = LS.get('ms_baby_name');
+  if (LS.get('ms_baby_sex') != null)   p.baby_sex   = LS.get('ms_baby_sex');
+  if (LS.get('ms_baby_birth') != null) p.baby_birth = LS.get('ms_baby_birth');
+  try { const m = JSON.parse(LS.get('ms_meds') || 'null'); if (Array.isArray(m)) p.meds = m.join('\n'); } catch(e) {}
+  return p;
+}
+function clearLegacyPrefs() { LS.del(...LEGACY_PREF_KEYS); }
+
+function setPref(k, v) {
+  S.prefs = { ...S.prefs, [k]: v };
+  savePrefsCache();
+  pushPrefs();
+}
+
+// Legge le preferenze dal foglio. Se ci sono modifiche locali non salvate, vincono quelle.
+async function loadPrefs() {
+  const sid = S.sheetId;
+  if (!sid) return;
+  let rows;
+  try {
+    const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${PREFS_SHEET}!A2:C50`);
+    rows = r.values || [];
+  } catch(e) {
+    if (e.status === 400 && /parse range/i.test(e.message)) rows = [];   // la scheda non esiste ancora
+    else { console.warn('Impostazioni del foglio non disponibili:', e.message); return; }   // resta la cache
+  }
+  if (S.sheetId !== sid) return;
+  const keys = new Set(PREF_DEFS.map(d => d[0])), map = {};
+  rows.forEach(x => { if (keys.has(x[2])) map[x[2]] = String(x[1] ?? ''); });
+  const inSheet = Object.keys(map).length > 0;
+  const dirty = !!LS.get(sk('ms_prefs_dirty', sid));
+  const legacy = inSheet ? null : legacyPrefs();
+  if (inSheet) clearLegacyPrefs();
+  if (dirty) { /* S.prefs = cache locale, da salvare */ }
+  else if (legacy) S.prefs = legacy;
+  else S.prefs = map;
+  savePrefsCache();
+  if (dirty || legacy) {
+    const ok = await pushPrefs();
+    if (ok && legacy) clearLegacyPrefs();
+  }
+}
+
+// Scrive tutte le preferenze nel foglio (crea la scheda se serve)
+async function pushPrefs() {
+  const sid = S.sheetId;
+  if (!sid) return false;
+  LS.set(sk('ms_prefs_dirty', sid), '1');
+  if (prefsPushing) { prefsAgain = true; return false; }
+  if (!S.token || !tokenValid()) return false;
+  prefsPushing = true;
+  let ok = false;
+  try {
+    await ensureTab(PREFS_SHEET, PREFS_HEADERS, 'ms_pgid', PREFS_COLOR);
+    if (S.sheetId !== sid) return false;
+    const rows = PREF_DEFS.map(([k, label]) => [label, k === 'meds' ? medList().join('\n') : pref(k), k]);
+    await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${PREFS_SHEET}!A2:C${rows.length + 1}?valueInputOption=RAW`,
+      { method:'PUT', quiet401:true, body: JSON.stringify({ values: rows }) });
+    LS.del(sk('ms_prefs_dirty', sid));
+    ok = true;
+  } catch(e) {
+    console.warn('Salvataggio impostazioni fallito:', e.message);
+    if (!isAuthErr(e)) LS.del('ms_pgid');
+  } finally {
+    prefsPushing = false;
+    if (prefsAgain) { prefsAgain = false; if (S.sheetId === sid) pushPrefs(); }
+  }
+  return ok;
+}
+function flushPrefs() { if (S.sheetId && LS.get(sk('ms_prefs_dirty'))) pushPrefs(); }
+
+// ═══════════════════════════════════════════════════════════════
+// GESTIONE FOGLI — collega, crea, cambia, togli, sposta nel cestino
+// ═══════════════════════════════════════════════════════════════
+// L'app può cestinare solo i file che vede su Drive (drive.file: creati da lei) e di cui si è proprietari
+async function driveCanTrash(id) {
+  try {
+    const f = await gFetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=capabilities(canTrash)&supportsAllDrives=true`);
+    return !!f.capabilities?.canTrash;
+  } catch(e) { return false; }
+}
+
+async function refreshSheetMeta() {
+  const sid = S.sheetId;
+  if (!sid) return;
+  try {
+    const m = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}?fields=properties.title`);
+    const before = sheetTitle(sid);
+    rememberSheet(sid, m.properties?.title, await driveCanTrash(sid));
+    if (S.screen === 'settings' && before !== sheetTitle(sid) && !document.getElementById('sheet-link')?.value) renderSettings();
+  } catch(e) {}
+}
+
+// Estrae l'ID da un link Google Sheets/Drive (o accetta l'ID nudo)
+function parseSheetId(v) {
+  v = String(v || '').trim();
+  const m = v.match(/\/d\/([\w-]{20,})/) || v.match(/[?&]id=([\w-]{20,})/);
+  if (m) return m[1];
+  return /^[\w-]{25,}$/.test(v) ? v : null;
+}
+
+function switchBlocked() {
+  if (contrActive()) return 'C’è una contrazione in corso: fermala prima di cambiare foglio';
+  if (contrFlushing || diapFlushing || QT.feed.flushing || QT.med.flushing || prefsPushing)
+    return 'Sincronizzazione in corso, riprova tra un attimo';
+  if (!tokenValid()) return 'Sessione scaduta: riconnettiti prima di cambiare foglio';
+  return null;
+}
+
+async function useSheet(id) {
+  if (id === S.sheetId) return;
+  const why = switchBlocked();
+  if (why) { toast(why, 'err'); return; }
+  S.sheetId = id;
+  LS.set('ms_sid', id);
+  resetSheetData();
+  S.prefs = prefsCache(id) || {};
+  S.prefsSid = id;
+  setMode(S.mode);
+  await afterAuth();
+  if (S.sheetId === id && S.chrome) toast(`✓ Ora usi "${sheetTitle(id)}"`, 'ok');
+}
+
+async function linkSheet() {
+  const inp = document.getElementById('sheet-link');
+  const id = parseSheetId(inp?.value);
+  if (!id) { toast('Incolla il link di un foglio Google Sheets', 'err'); return; }
+  if (id === S.sheetId) { toast('È già il foglio in uso'); return; }
+  const why = switchBlocked();
+  if (why) { toast(why, 'err'); return; }
+  if (sheetList().some(x => x.id === id)) { if (inp) inp.value = ''; await useSheet(id); return; }
+
+  toast('Controllo il foglio…');
+  const base = `https://sheets.googleapis.com/v4/spreadsheets/${id}`;
+  let meta;
+  try {
+    meta = await gFetch(`${base}?fields=properties.title,sheets.properties.title`);
+  } catch(e) {
+    if (e.status === 401) return;
+    toast([400, 403, 404].includes(e.status)
+      ? 'Foglio non trovato o senza accesso. Se è un file Excel (.xlsx), aprilo con Google Sheets e salvalo come foglio Google.'
+      : 'Errore: ' + e.message, 'err');
+    return;
+  }
+  const title = meta.properties?.title || 'Foglio';
+  const hasMain = (meta.sheets || []).some(x => x.properties.title === MAIN_SHEET);
+  if (!hasMain && !confirm(`"${title}" non contiene dati di MammaSalute.\n\nAggiungo a questo file le schede dell'app? Le schede già presenti non vengono toccate.`)) return;
+  try {
+    if (hasMain) {
+      // Riscrive l'intestazione così com'è: verifica di avere i permessi di scrittura
+      const r = await gFetch(`${base}/values/${MAIN_SHEET}!A1:H1`);
+      const row = r.values?.[0];
+      await gFetch(`${base}/values/${MAIN_SHEET}!A1:${row?.length ? 'A1' : 'H1'}?valueInputOption=RAW`,
+        { method:'PUT', body: JSON.stringify({ values: [row?.length ? [row[0]] : HEADERS] }) });
+      await ensureHeaders(id);
+    } else {
+      await addMainTab(id);
+    }
+  } catch(e) {
+    if (e.status === 401) return;
+    toast(e.status === 403 ? 'Puoi solo leggere questo foglio: chiedi al proprietario di renderti Editor' : 'Errore: ' + e.message, 'err');
+    return;
+  }
+  rememberSheet(id, title, await driveCanTrash(id));
+  if (inp) inp.value = '';
+  await useSheet(id);
+}
+
+async function createNewSheet() {
+  const why = switchBlocked();
+  if (why) { toast(why, 'err'); return; }
+  const titles = new Set(sheetList().map(x => x.title));
+  let sug = FILE_NAME, i = 2;
+  while (titles.has(sug)) sug = `${FILE_NAME} (${i++})`;
+  const title = (prompt('Nome del nuovo foglio Google Sheets:', sug) || '').trim();
+  if (!title) return;
+  toast('Creo il foglio…');
+  try {
+    const id = await createSheet(title);
+    await useSheet(id);
+  } catch(e) {
+    if (e.status !== 401) toast('Errore: ' + e.message, 'err');
+  }
+}
+
+function pendingWarn(id) {
+  const n = pendingCount(id);
+  return n ? `\n\nAttenzione: ${n} registrazion${n > 1 ? 'i' : 'e'} non ancora salvat${n > 1 ? 'e' : 'a'} su questo foglio andr${n > 1 ? 'anno' : 'à'} pers${n > 1 ? 'e' : 'a'}.` : '';
+}
+
+function removeSheet(id) {
+  if (id === S.sheetId) return;
+  const t = sheetTitle(id);
+  if (!confirm(`Togliere "${t}" dall'elenco di questo dispositivo?\n\nIl file resta nel tuo Google Drive: potrai ricollegarlo con il suo link.` + pendingWarn(id))) return;
+  forgetSheet(id);
+  renderSettings();
+}
+
+async function trashSheet(id) {
+  if (id === S.sheetId) return;
+  const t = sheetTitle(id);
+  if (!confirm(`Spostare "${t}" nel cestino di Google Drive?\n\nTutti i dati del file non saranno più visibili nell'app. Puoi recuperarlo dal cestino di Drive entro 30 giorni.` + pendingWarn(id))) return;
+  try {
+    await gFetch(`https://www.googleapis.com/drive/v3/files/${id}?supportsAllDrives=true`,
+      { method:'PATCH', body: JSON.stringify({ trashed: true }) });
+  } catch(e) {
+    if (e.status === 401) return;
+    toast([403, 404].includes(e.status) ? 'L’app non può eliminare questo file: fallo da Google Drive' : 'Errore: ' + e.message, 'err');
+    return;
+  }
+  forgetSheet(id);
+  toast('🗑 Spostato nel cestino di Drive', 'ok');
+  renderSettings();
+}
+
 // ── SCREEN: Impostazioni ────────────────────────────────────────
 function renderSettings() {
   destroyCharts();
   const on = babyOn();
-  const tabs = ['Rilevamenti', 'Contrazioni', ...(on ? ['Poppate', 'Pannolini', 'Medicine', 'Crescita'] : [])].map(t => `<b>${t}</b>`);
+  const tabs = ['Rilevamenti', 'Contrazioni', ...(on ? ['Poppate', 'Pannolini', 'Medicine', 'Crescita'] : []), 'Impostazioni'].map(t => `<b>${t}</b>`);
+  const others = sheetList().filter(x => x.id !== S.sheetId);
+  const otherRows = others.map(x => {
+    const n = pendingCount(x.id);
+    return `
+      <div class="med-cfg">
+        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📄 ${esc(x.title)}${n ? ` <span style="color:var(--muted);font-weight:500">· ⏳ ${n}</span>` : ''}</span>
+        <button onclick="useSheet('${x.id}')" style="width:auto;padding:0 10px;font-weight:700;color:var(--ink)">Usa</button>
+        ${x.trash ? `<button onclick="trashSheet('${x.id}')" title="Sposta nel cestino di Drive">🗑</button>` : ''}
+        <button onclick="removeSheet('${x.id}')" title="Togli dall'elenco">✕</button>
+      </div>`;
+  }).join('');
   const meds = medList();
   const medRows = meds.map((n, i) => `
       <div class="med-cfg">
@@ -2740,7 +3121,7 @@ function renderSettings() {
           <div style="font-size:15px;font-weight:700">👶 Sezione bimbo</div>
           <div style="font-size:12px;color:var(--muted);line-height:1.5;margin-top:3px">
             Poppate, cambi pannolino, medicine e crescita (peso e altezza) del bimbo, in una sezione separata.
-            Passi da una all'altra con 🤰 / 👶 in alto.
+            Passi da una all'altra con 🤰 / 👶 in alto. Queste impostazioni sono salvate nel foglio in uso.
           </div>
         </div>
         <label class="switch"><input type="checkbox" ${on?'checked':''} onchange="toggleBaby(this.checked)"><span class="sl"></span></label>
@@ -2749,19 +3130,19 @@ function renderSettings() {
       <div class="divider"></div>
       <div class="field">
         <label class="f-label">Nome del bimbo (opzionale)</label>
-        <input type="text" class="f-input" value="${esc(babyName())}" placeholder="es. Leo" onchange="saveBabyPref('ms_baby_name', this.value.trim())">
+        <input type="text" class="f-input" value="${esc(babyName())}" placeholder="es. Leo" onchange="saveBabyPref('baby_name', this.value.trim())">
       </div>
       <div class="field">
         <label class="f-label">Sesso</label>
         <div class="sex-pick">
-          <button class="${LS.get('ms_baby_sex')==='M'?'on-m':''}" onclick="setBabySex('M')">💙 Maschio</button>
-          <button class="${LS.get('ms_baby_sex')==='F'?'on-f':''}" onclick="setBabySex('F')">🩷 Femmina</button>
+          <button class="${babySex()==='M'?'on-m':''}" onclick="setBabySex('M')">💙 Maschio</button>
+          <button class="${babySex()==='F'?'on-f':''}" onclick="setBabySex('F')">🩷 Femmina</button>
         </div>
         <div style="font-size:11px;color:var(--muted);margin-top:6px">Sezione bimbo azzurra per un maschio, rosa per una femmina.</div>
       </div>
       <div class="field" style="margin-bottom:0">
         <label class="f-label">Data di nascita (opzionale)</label>
-        <input type="date" class="f-input" value="${esc(LS.get('ms_baby_birth') || '')}" onchange="saveBabyPref('ms_baby_birth', this.value)">
+        <input type="date" class="f-input" value="${esc(babyBirth())}" onchange="saveBabyPref('baby_birth', this.value)">
         <div style="font-size:11px;color:var(--muted);margin-top:6px">Serve per mostrare l'età accanto ai dati.</div>
       </div>` : ''}
     </div>
@@ -2780,12 +3161,32 @@ function renderSettings() {
     </div>` : ''}
 
     <div class="card" style="margin-bottom:14px">
-      <div style="font-size:15px;font-weight:700;margin-bottom:4px">📊 Dati</div>
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px">📊 Foglio dati</div>
       <div style="font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:12px">
-        Tutto è salvato nel file <b>${esc(FILE_NAME)}</b> del tuo Google Drive, nelle schede ${tabsTxt}.
+        Stai usando il file <b>${esc(sheetTitle())}</b> di Google Drive, con le schede ${tabsTxt}.
         Disattivare la sezione bimbo non cancella i dati.
       </div>
       ${sheetUrl ? `<a class="btn btn-ghost" href="${sheetUrl}" target="_blank" rel="noopener" style="text-decoration:none">Apri il foglio Google Sheets ↗</a>` : ''}
+
+      ${others.length ? `
+      <div class="divider"></div>
+      <div style="font-size:13px;font-weight:700;margin-bottom:2px">Altri fogli su questo dispositivo</div>
+      ${otherRows}` : ''}
+
+      <div class="divider"></div>
+      <div class="field" style="margin-bottom:10px">
+        <label class="f-label">Collega un foglio esistente</label>
+        <div style="display:flex;gap:8px">
+          <input type="url" class="f-input" id="sheet-link" placeholder="Incolla il link del foglio" style="flex:1;min-width:0" onkeydown="if(event.key==='Enter')linkSheet()">
+          <button class="btn btn-primary" style="width:auto;padding:0 16px" onclick="linkSheet()">Collega</button>
+        </div>
+        <div style="font-size:11px;color:var(--muted);line-height:1.5;margin-top:6px">
+          Un foglio Google Sheets in qualsiasi cartella del tuo Drive o condiviso con te (es. dal papà o dalla mamma, come Editor).
+          Per un secondo figlio crea invece un nuovo foglio: i dati restano separati.
+        </div>
+      </div>
+      <button class="btn btn-ghost" onclick="createNewSheet()">＋ Crea un nuovo foglio</button>
+      ${others.length ? '' : `<div style="font-size:11px;color:var(--muted);line-height:1.5;margin-top:8px">Dopo aver collegato o creato un altro foglio, quello attuale compare qui sopra e puoi toglierlo dall'elenco o spostarlo nel cestino.</div>`}
     </div>
 
     <div class="card">
@@ -2798,13 +3199,13 @@ function renderSettings() {
 
 async function toggleBaby(on) {
   if (on) {
-    LS.set('ms_baby_on', '1');
+    setPref('baby_on', 'Sì');
     updateChrome();
     toast('Preparo le schede del bimbo…');
     await loadBaby();
     toast('✓ Sezione bimbo attiva: toccala con 👶 in alto', 'ok');
   } else {
-    LS.del('ms_baby_on');
+    setPref('baby_on', 'No');
     if (S.mode === 'bimbo') setMode('mamma');
     updateChrome();
   }
@@ -2812,19 +3213,19 @@ async function toggleBaby(on) {
 }
 
 function saveBabyPref(key, val) {
-  if (val) LS.set(key, val); else LS.del(key);
+  setPref(key, val);
   toast('Salvato', 'ok');
 }
 
 function setBabySex(v) {
-  LS.set('ms_baby_sex', v);
+  setPref('baby_sex', v);
   setMode(S.mode);          // riapplica tema e titolo (se si è in modalità bimbo)
   setNavActive(S.screen);
   renderSettings();
   toast(v === 'F' ? '🩷 Sezione bimba in rosa' : '💙 Sezione bimbo in azzurro', 'ok');
 }
 
-window.addEventListener('online', () => { flushContrQueue(); flushBabyQueues(); });
+window.addEventListener('online', () => { flushContrQueue(); flushBabyQueues(); flushPrefs(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (S.screen === 'contractions') {
@@ -2875,6 +3276,10 @@ document.getElementById('install-banner').addEventListener('click', (e) => {
 });
 
 // ── Boot ────────────────────────────────────────────────────────
+// Preferenze del foglio in cache, così tema e sezione bimbo sono giusti già all'avvio
+migrateLegacyQueues(LS.get('ms_sid'));
+S.prefsSid = LS.get('ms_sid') || null;
+S.prefs = (S.prefsSid && prefsCache(S.prefsSid)) || legacyPrefs() || {};
 setMode(LS.get('ms_mode') || 'mamma');   // ripristina l'ultima sezione usata (bimbo solo se attiva)
 
 window.addEventListener('load', () => {
