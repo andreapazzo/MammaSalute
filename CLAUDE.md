@@ -55,7 +55,7 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   is running or a flush is in progress), forget one, or move it to Drive's trash (`trashSheet()`, only when
   Drive reports `canTrash` — with the `drive.file` scope that means app-created files the user owns). If the
   active sheet becomes inaccessible (404/403), `afterAuth()` falls back to another one. Offline queues, the
-  running contraction and the prefs cache are keyed per sheet via `sk(base, sid)` (`base:<sheetId>`); flushes
+  running contraction/feeding timer (`ms_contr_active`, `ms_feed_active`) and the prefs cache are keyed per sheet via `sk(base, sid)` (`base:<sheetId>`); flushes
   capture the sheet ID up front. `migrateLegacyQueues()` moves pre-multi-sheet unkeyed queues to the active sheet.
   `setChrome()` shows the 🤰/👶 switch and ⚙️ only once the user is signed in.
 - **Auth flow** — `startAuth()` restores a session from `localStorage` (`ms_tok`/`ms_tok_exp`/`ms_usr`/`ms_sid`,
