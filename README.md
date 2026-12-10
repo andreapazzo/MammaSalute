@@ -186,3 +186,5 @@ python3 -m http.server 8080
 - ✅ PWA installabile su Android
 - ✅ Service Worker per funzionamento offline (UI)
 - ✅ Ogni utente ha il proprio file Drive separato
+- ✅ **Più fogli e condivisione** (Impostazioni → Foglio dati): collega un foglio Google Sheets esistente incollandone il link (in qualsiasi cartella, o condiviso da un altro account come Editor: mamma e papà vedono e scrivono gli stessi dati), crea un nuovo foglio (es. per un secondo figlio, con dati separati), passa da uno all'altro, toglilo dall'elenco o spostalo nel cestino di Drive
+- ✅ Le impostazioni del bimbo (sezione attiva, nome, sesso, data di nascita, medicine) sono salvate nella scheda `Impostazioni` del foglio, quindi valgono per chi lo condivide e restano separate tra un foglio e l'altro

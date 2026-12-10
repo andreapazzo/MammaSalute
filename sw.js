@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v9'; // v9: timer poppata
+const CACHE_NAME = 'mammasalute-v10'; // v10: più fogli, impostazioni nel foglio (dopo v9: timer poppata)
 const STATIC_ASSETS = [
   './',
   'index.html',

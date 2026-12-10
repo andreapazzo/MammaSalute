@@ -40,21 +40,36 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   (`'mamma'|'bimbo'`, persisted in `ms_mode`) picks the bottom-nav set from `NAV` and the theme (`body.baby`
   overrides `--mauve`/`--mauve-dk` with blue). `setMode()` rebuilds the nav; `go()` switches mode automatically
   based on the target screen (`BABY_SCREENS`), except for `settings`. The baby section is opt-in from the
-  Settings screen (`renderSettings`, ⚙️ in the app bar) — `babyOn()` reads `ms_baby_on`; baby name/birth date
-  are `ms_baby_name`/`ms_baby_birth`, sex is `ms_baby_sex` (`M`/`F`; `F` adds `body.girl` → pink theme and
-  "BimbaSalute" title, unset/`M` = blue). These are device-local preferences, not stored in the sheet.
+  Settings screen (`renderSettings`, ⚙️ in the app bar) — `babyOn()`, `babyName()`, `babySex()` (`M`/`F`; `F` adds
+  `body.girl` → pink theme and "BimbaSalute" title, unset/`M` = blue), `babyBirth()` and `medList()` read `S.prefs`.
+- **Sheet preferences** — baby on/off, name, sex, birth date and medicine list live in the sheet itself, tab
+  `Impostazioni` (`PREFS_HEADERS`: `Impostazione, Valore, Chiave`; keys in `PREF_DEFS`; gid `ms_pgid`), so everyone
+  using the same file shares them and each file (e.g. a second child) has its own. `setPref()` updates `S.prefs`,
+  the per-sheet cache `ms_prefs:<sid>` and calls `pushPrefs()` (rewrites the whole block; on failure
+  `ms_prefs_dirty:<sid>` stays set and `flushPrefs()` retries). `loadPrefs()` runs in `afterAuth()`; local dirty
+  changes win, and the old device-local keys (`ms_baby_*`, `ms_meds`) are migrated once by `legacyPrefs()`.
+- **Multiple sheets** — `ms_sid` is the active sheet, `ms_sheets` the device's list (`[{id,title,trash}]`,
+  `sheetList`/`rememberSheet`/`forgetSheet`). Settings can link any existing sheet by URL (`linkSheet()`: checks
+  access, write permission, adds the app tabs after confirmation if `Rilevamenti` is missing), create a new one
+  (`createNewSheet()` → `createSheet()`), switch (`useSheet()`, refused by `switchBlocked()` while a contraction
+  is running or a flush is in progress), forget one, or move it to Drive's trash (`trashSheet()`, only when
+  Drive reports `canTrash` — with the `drive.file` scope that means app-created files the user owns). If the
+  active sheet becomes inaccessible (404/403), `afterAuth()` falls back to another one. Offline queues, the
+  running contraction/feeding timer (`ms_contr_active`, `ms_feed_active`) and the prefs cache are keyed per sheet via `sk(base, sid)` (`base:<sheetId>`); flushes
+  capture the sheet ID up front. `migrateLegacyQueues()` moves pre-multi-sheet unkeyed queues to the active sheet.
   `setChrome()` shows the 🤰/👶 switch and ⚙️ only once the user is signed in.
 - **Auth flow** — `startAuth()` restores a session from `localStorage` (`ms_tok`/`ms_tok_exp`/`ms_usr`/`ms_sid`,
   via the `LS` helper) if the token hasn't expired, otherwise shows `renderAuth()` — which, when the user is
   already known, is a one-tap "Continua" that calls `requestAccessToken({prompt:'', login_hint})`. A 401 calls
   `sessionExpired()` (drops only the token, keeps user/sheet). Only `signOut()` clears everything. `signIn()` uses `google.accounts.oauth2.initTokenClient` to get an access token, then
-  `afterAuth()` calls `findOrCreate()` (locates or creates the user's "MammaSalute - Monitoraggio Gravidanza"
-  spreadsheet via the Drive API, then Sheets API) followed by `loadData()`. The Google access token (implicit flow,
+  `afterAuth()` calls `findOrCreate()` (uses `ms_sid`; on a fresh device lists the app's own "MammaSalute…" files via
+  the Drive API, else creates "MammaSalute - Monitoraggio Gravidanza") followed by `loadData()` and `loadPrefs()`. The Google access token (implicit flow,
   no refresh token, no backend) lives ~1h; past that the user re-enters with one tap.
 - **Data model** — one row per measurement in a sheet named `Rilevamenti`, columns defined by `HEADERS`
   (`Data, Settimana, Peso, Sistolica, Diastolica, Note, ID, Circonferenza`). Peso/pressione/circonferenza are
   each independently nullable — a single check-in can record just one of the three metrics. Column `G` (`ID`)
-  is an app-generated row identifier (`newRowId()`) used for deletion, since Sheets rows have no stable ID;
+  is an app-generated row identifier (`newRowId()`) used for deletion, since Sheets rows have no stable ID (the
+  tab's gid comes from `mainGid()`: 0 in app-created files, different when the tab was added to a linked file);
   `backfillRowIds()` retrofits IDs onto older rows that predate that column. `ensureHeaders()` migrates the
   header row in place when older sheets are missing the `ID` or `Circonferenza` columns — when adding a new
   tracked field, extend `HEADERS`, `loadData()`'s row mapping, `appendEntry()`, and `ensureHeaders()` together.
@@ -72,8 +87,8 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   `qtUpdateSync`; `flushBabyQueues()` flushes them together with Pannolini. Tab `Poppate` (`FEED_HEADERS`:
   `Data, Ora, Tipo, Durata (min), Quantità (ml), Note, ID`; Tipo `Seno sinistro|Seno destro|Biberon` ↔ `sx|dx|bib`
   via `parseFeed`; queue `ms_feed_queue`, gid `ms_fgid`). Tab `Medicine` (`MED_HEADERS`: `Data, Ora, Medicina, Note,
-  ID`; queue `ms_med_queue`, gid `ms_mgid`). The configured medicine list is a device-local preference
-  (`ms_meds`, JSON array, defaults `DEFAULT_MEDS`) edited in Settings; log rows store the medicine name, so removing
+  ID`; queue `ms_med_queue`, gid `ms_mgid`). The configured medicine list is a sheet preference
+  (`meds`, one per line, defaults `DEFAULT_MEDS`) edited in Settings; log rows store the medicine name, so removing
   one from the list keeps its history.
 - **Bimbo: Pannolini** — tab `Pannolini` (`DIAP_HEADERS`: `Data, Ora, Tipo, Note, ID`; Tipo is `Pipì`, `Cacca`
   or `Pipì + Cacca`, parsed back by `parseTipo`). One tap = one entry; same offline-queue pattern as contractions
