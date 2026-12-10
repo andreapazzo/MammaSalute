@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v7'; // v7: note su poppate e pannolini
+const CACHE_NAME = 'mammasalute-v9'; // v9: timer poppata
 const STATIC_ASSETS = [
   './',
   'index.html',
