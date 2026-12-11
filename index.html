@@ -214,6 +214,24 @@ body {
 #toast.ok   { background:var(--sage-dk); }
 #toast.err  { background:var(--danger); }
 
+/* ── Popup "Ricollegati a Google" ───────────────────────────── */
+#reauth-modal {
+  position: fixed; inset: 0; z-index: 150; display: none;
+  align-items: center; justify-content: center; padding: 24px;
+  background: #2E222966; backdrop-filter: blur(2px);
+}
+#reauth-modal.show { display: flex; }
+#reauth-modal .rm-card {
+  background: var(--card); border-radius: 22px; padding: 24px 20px 18px; width: 100%; max-width: 360px;
+  box-shadow: 0 12px 40px #2E222940; text-align: center;
+}
+#reauth-modal .rm-ico   { font-size: 40px; margin-bottom: 6px; }
+#reauth-modal .rm-title { font-size: 18px; font-weight: 800; margin-bottom: 8px; }
+#reauth-modal .rm-text  { font-size: 14px; color: var(--muted); line-height: 1.5; margin-bottom: 18px; }
+#reauth-modal .rm-text b { color: var(--danger); }
+#reauth-modal .btn-ghost { width: 100%; margin-top: 10px; background: none; color: var(--muted); }
+#sync-badge.warn { background: #D94F4F18; color: var(--danger); cursor: pointer; }
+
 /* ── Spinner ────────────────────────────────────────────────── */
 .spin { width:20px; height:20px; border:2.5px solid rgba(255,255,255,.3); border-top-color:#fff; border-radius:50%; animation:rot .6s linear infinite; }
 @keyframes rot { to { transform:rotate(360deg); } }
@@ -411,6 +429,15 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 </div>
 
 <div id="toast"></div>
+<div id="reauth-modal" role="dialog" aria-modal="true" aria-labelledby="rm-title">
+  <div class="rm-card">
+    <div class="rm-ico">🔐</div>
+    <div class="rm-title" id="rm-title">Ricollegati a Google</div>
+    <div class="rm-text" id="rm-text"></div>
+    <button class="btn btn-primary" onclick="reauthNow()">Ricollegati</button>
+    <button class="btn btn-ghost" onclick="dismissReauth()">Più tardi</button>
+  </div>
+</div>
 
 <!-- Google Identity Services — caricato dopo il DOM -->
 <script src="https://accounts.google.com/gsi/client" async></script>
@@ -636,7 +663,57 @@ function esc(s) {
 }
 
 function showNav(v) { document.getElementById('bottomnav').style.display = v?'block':'none'; }
-function showSyncBadge(v) { document.getElementById('sync-badge').style.display = v?'flex':'none'; }
+function showSyncBadge(v) { document.getElementById('sync-badge').style.display = v?'flex':'none'; updateSyncBadge(); }
+
+// ── Invito a ricollegarsi ───────────────────────────────────────
+// Il token Google (flusso implicito) scade dopo ~1h e non si rinnova senza un tap
+// (serve un gesto dell'utente per il popup di Google). Finché non ci si ricollega,
+// i dati in coda restano solo sul telefono: lo segnaliamo nel badge in alto e con
+// un popup al rientro dal background e periodicamente.
+const REAUTH_RESUME_GAP = 60 * 1000;        // al rientro: non riproporlo se chiuso da meno di 1 min
+const REAUTH_EVERY      = 15 * 60 * 1000;   // durante l'uso: al massimo ogni 15 min
+let reauthDismissedAt = 0;
+
+function needsReauth() { return !!(S.chrome && S.user && !tokenValid()); }
+
+function updateSyncBadge() {
+  const b = document.getElementById('sync-badge'), t = document.getElementById('sync-txt');
+  if (!b || !t) return;
+  const warn = needsReauth();
+  b.classList.toggle('warn', warn);
+  b.firstElementChild.textContent = warn ? '⚠️' : '📊';
+  t.textContent = warn ? 'Ricollega' : 'Sheets ✓';
+  b.onclick = warn ? reauthNow : null;
+  b.title = warn ? 'Sessione Google scaduta: tocca per ricollegarti' : '';
+}
+
+// reason: 'resume' (app riaperta) | 'timer' (controllo periodico) | 'now' (subito)
+function maybePromptReauth(reason) {
+  updateSyncBadge();
+  const m = document.getElementById('reauth-modal');
+  if (!needsReauth()) { m.classList.remove('show'); return; }
+  if (m.classList.contains('show') || document.visibilityState !== 'visible') return;
+  if (S.saving || S.screen === 'contractions') return;   // durante il travaglio basta il banner nella schermata
+  const gap = reason === 'timer' ? REAUTH_EVERY : reason === 'resume' ? REAUTH_RESUME_GAP : 0;
+  if (Date.now() - reauthDismissedAt < gap) return;
+  const n = pendingCount(S.sheetId);
+  document.getElementById('rm-text').innerHTML = n
+    ? `La sessione Google è scaduta.<br><b>${n} ${n > 1 ? 'dati salvati' : 'dato salvato'} solo sul telefono</b>: ricollegati per inviarl${n > 1 ? 'i' : 'o'} al tuo foglio Google.`
+    : 'La sessione Google è scaduta.<br>Ricollegati per continuare a salvare i dati direttamente sul foglio.';
+  m.classList.add('show');
+}
+
+function dismissReauth() {
+  reauthDismissedAt = Date.now();
+  document.getElementById('reauth-modal').classList.remove('show');
+}
+
+function reauthNow() {
+  document.getElementById('reauth-modal').classList.remove('show');
+  signIn();
+}
+
+setInterval(() => maybePromptReauth('timer'), 60 * 1000);
 
 // ── Google Auth ─────────────────────────────────────────────────
 // Sessione persistente in localStorage: sopravvive alla chiusura dell'app fino a logout.
@@ -712,6 +789,7 @@ function signOut() {
 // Token scaduto durante l'uso: torna alla schermata di rientro (1 tap)
 function sessionExpired() {
   clearToken();
+  document.getElementById('reauth-modal').classList.remove('show');
   showSyncBadge(false);
   renderAuth();
   toast('Sessione scaduta, tocca "Continua" per riprendere', 'err');
@@ -750,7 +828,7 @@ async function gFetch(url, opts={}) {
     // Manteniamo utente e foglio per permettere il rientro con un tap.
     // quiet401: salvataggi in background (contrazioni) — niente redirect, il dato resta in coda.
     if (res.status === 401) {
-      if (opts.quiet401) { clearToken(); showSyncBadge(false); }
+      if (opts.quiet401) { clearToken(); updateSyncBadge(); setTimeout(() => maybePromptReauth('now'), 0); }
       else setTimeout(sessionExpired, 0);
     }
     
@@ -3369,6 +3447,7 @@ function setBabySex(v) {
 window.addEventListener('online', () => { flushContrQueue(); flushBabyQueues(); flushPrefs(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
+  maybePromptReauth('resume');
   if (S.screen === 'contractions') {
     keepAwake();
     flushContrQueue();
