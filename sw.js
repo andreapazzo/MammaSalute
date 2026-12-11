@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v11'; // v11: pulsante 🔄 ricarica dati (dopo v10: più fogli, impostazioni nel foglio)
+const CACHE_NAME = 'mammasalute-v12'; // v12: ricarica automatica al ritorno in primo piano (v11: pulsante 🔄)
 const STATIC_ASSETS = [
   './',
   'index.html',

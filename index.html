@@ -570,10 +570,14 @@ function updateChrome() {
 
 // 🔄 Rilegge dal foglio i dati inseriti da altri dispositivi (es. papà), senza riavviare l'app.
 // Prima invia le code locali, poi ricarica rilevamenti, impostazioni, contrazioni e sezione bimbo.
-let reloading = false;
-async function reloadData() {
+// auto=true: ricarica automatica al ritorno in primo piano — silenziosa, al massimo ogni AUTO_RELOAD_MS,
+// e con sessione scaduta non porta alla schermata di accesso (es. durante le contrazioni).
+let reloading = false, lastReload = 0;
+const AUTO_RELOAD_MS = 15000;
+async function reloadData(auto = false) {
   if (reloading || !S.chrome || !S.sheetId) return;
-  if (!S.token || !tokenValid()) { sessionExpired(); return; }
+  if (auto && Date.now() - lastReload < AUTO_RELOAD_MS) return;
+  if (!S.token || !tokenValid()) { if (!auto) sessionExpired(); return; }
   const sid = S.sheetId, btn = document.getElementById('reload-btn');
   reloading = true;
   btn.disabled = true; btn.classList.add('busy');
@@ -595,10 +599,11 @@ async function reloadData() {
       go(ok.includes(S.screen) ? S.screen : (S.mode === 'bimbo' && babyOn() ? BABY_HOME : 'home'));
       document.getElementById('content').scrollTop = top;
     } else setNavActive(S.screen);
-    toast('Dati aggiornati ✓', 'ok');
+    lastReload = Date.now();
+    if (!auto) toast('Dati aggiornati ✓', 'ok');
   } catch(e) {
     console.warn('Ricarica fallita:', e);
-    if (e.status !== 401) toast('Aggiornamento non riuscito: ' + e.message, 'err');
+    if (!auto && e.status !== 401) toast('Aggiornamento non riuscito: ' + e.message, 'err');
   } finally {
     reloading = false;
     btn.disabled = false; btn.classList.remove('busy');
@@ -901,6 +906,7 @@ async function afterAuth(forcedToken, retried) {
     else if (S.screen === 'contractions' || contrActive()) { go('contractions'); }
     else if (resumable.includes(S.screen)) { go(S.screen); }   // rientro dopo sessione scaduta
     else { go(S.mode === 'bimbo' ? BABY_HOME : 'home'); }
+    lastReload = Date.now();
     flushContrQueue();
     flushBabyQueues();
     flushPrefs();
@@ -3422,6 +3428,7 @@ document.addEventListener('visibilitychange', () => {
     else if (S.screen === 'meds') renderMeds();
     else if (S.screen === 'feeds' && !typing) renderFeeds();
   }
+  reloadData(true);   // dati inseriti nel frattempo da un altro dispositivo
 });
 
 // ── Service Worker ───────────────────────────────────────────────

@@ -60,7 +60,10 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   `setChrome()` shows the 🤰/👶 switch, 🔄 and ⚙️ only once the user is signed in.
 - **Reload** — the 🔄 button in the app bar (`reloadData()`) lets a device see what another device saved without
   restarting the app: it flushes the local queues, then re-runs `loadData()`, `loadPrefs()`, `loadContractions()`
-  and `loadBaby()` and redraws the current screen (skipped while a form is being filled in).
+  and `loadBaby()` and redraws the current screen (skipped while a form is being filled in). The same reload runs
+  silently on `visibilitychange` when the app returns to the foreground (`reloadData(true)`: throttled by
+  `AUTO_RELOAD_MS` via `lastReload`, no toasts, and with an expired token it does nothing instead of showing the
+  login screen).
 - **Auth flow** — `startAuth()` restores a session from `localStorage` (`ms_tok`/`ms_tok_exp`/`ms_usr`/`ms_sid`,
   via the `LS` helper) if the token hasn't expired, otherwise shows `renderAuth()` — which, when the user is
   already known, is a one-tap "Continua" that calls `requestAccessToken({prompt:'', login_hint})`. A 401 calls
