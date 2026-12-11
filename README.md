@@ -16,28 +16,33 @@ Aprila dal browser del telefono (Chrome su Android) e scegli **"Aggiungi a scher
 <table>
   <tr>
     <td align="center" width="33%"><img src="screenshots/01-login.png" width="240" alt="Schermata di accesso"><br><b>Accesso con Google</b><br><sub>Un tap e sei dentro: il foglio Sheets viene creato in automatico.</sub></td>
-    <td align="center" width="33%"><img src="screenshots/02-home.png" width="240" alt="Home"><br><b>Home</b><br><sub>Settimana di gestazione, ultimi valori e variazione rispetto alla misura precedente.</sub></td>
-    <td align="center" width="33%"><img src="screenshots/03-nuovo-rilevamento.png" width="240" alt="Nuovo rilevamento"><br><b>Nuovo rilevamento</b><br><sub>Peso, pressione e circonferenza sono indipendenti: compili solo quello che hai misurato.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/02-home.png" width="240" alt="Home"><br><b>Home</b><br><sub>Settimana di gestazione, ultimi valori e variazione rispetto alla misura precedente. In alto 🔄 per ricaricare i dati e ⚙️ per le impostazioni.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/03-nuovo-rilevamento.png" width="240" alt="Nuovo rilevamento"><br><b>Nuovo rilevamento</b><br><sub>Peso, pressione e circonferenza sono indipendenti: compili solo quello che hai misurato. La settimana viene proposta in automatico.</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="screenshots/04-grafico-peso.png" width="240" alt="Grafico peso"><br><b>Andamento del peso</b><br><sub>Valore iniziale, attuale e variazione complessiva.</sub></td>
-    <td align="center"><img src="screenshots/05-grafico-pressione.png" width="240" alt="Grafico pressione"><br><b>Pressione arteriosa</b><br><sub>Sistolica e diastolica con le soglie di ipertensione (140/90 mmHg).</sub></td>
-    <td align="center"><img src="screenshots/06-grafico-circonferenza.png" width="240" alt="Grafico circonferenza"><br><b>Circonferenza addominale</b><br><sub>La crescita della pancia settimana dopo settimana.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/04-grafico-peso.png" width="240" alt="Grafico peso"><br><b>Andamento del peso</b><br><sub>Valore iniziale, attuale e variazione complessiva.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/05-grafico-pressione.png" width="240" alt="Grafico pressione"><br><b>Pressione arteriosa</b><br><sub>Sistolica e diastolica con le soglie di ipertensione (140/90 mmHg).</sub></td>
+    <td align="center" width="33%"><img src="screenshots/06-grafico-circonferenza.png" width="240" alt="Grafico circonferenza"><br><b>Circonferenza addominale</b><br><sub>La crescita della pancia settimana dopo settimana.</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="screenshots/07-storico.png" width="240" alt="Storico"><br><b>Storico</b><br><sub>Tutti i rilevamenti con le note, eliminabili singolarmente.</sub></td>
-    <td align="center"><img src="screenshots/08-contrazioni.png" width="240" alt="Contrazioni"><br><b>Contrazioni</b><br><sub>Durata, intervallo e medie dell'ultima ora, con avviso secondo la regola 5-1-1.</sub></td>
-    <td align="center"><img src="screenshots/09-contrazione-in-corso.png" width="240" alt="Contrazione in corso"><br><b>Contrazione in corso</b><br><sub>Un tocco all'inizio, uno alla fine: ogni contrazione finisce nel foglio <i>Contrazioni</i> di Sheets.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/07-storico.png" width="240" alt="Storico"><br><b>Storico</b><br><sub>Tutti i rilevamenti con le note, eliminabili singolarmente.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/08-contrazioni.png" width="240" alt="Contrazioni"><br><b>Contrazioni</b><br><sub>Durata, intervallo e medie dell'ultima ora, con avviso secondo la regola 5-1-1.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/09-contrazione-in-corso.png" width="240" alt="Contrazione in corso"><br><b>Contrazione in corso</b><br><sub>Un tocco all'inizio, uno alla fine: ogni contrazione finisce nel foglio <i>Contrazioni</i> di Sheets.</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="screenshots/10-poppate.png" width="240" alt="Poppate"><br><b>👶 Poppate</b><br><sub>Seno sinistro, destro o biberon, con minuti o ml facoltativi: propone il seno opposto all'ultimo e mostra gli ultimi 7 giorni.</sub></td>
-    <td align="center"><img src="screenshots/11-pannolini.png" width="240" alt="Pannolini"><br><b>👶 Pannolini</b><br><sub>Un tap per pipì, cacca o entrambi: conteggi di oggi, ultimo cambio e grafico degli ultimi 7 giorni.</sub></td>
-    <td align="center"><img src="screenshots/12-medicine.png" width="240" alt="Medicine"><br><b>👶 Medicine</b><br><sub>Un tap quando dai fermenti, vitamina D o K: data e ora finiscono nel foglio <i>Medicine</i>, con lo stato di oggi.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/10-poppate.png" width="240" alt="Poppate"><br><b>👶 Poppate</b><br><sub>Seno sinistro, destro o biberon: propone il seno opposto all'ultimo. Inizio, durata e fine si calcolano a vicenda; note facoltative e grafico degli ultimi 7 giorni.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/11-poppata-in-corso.png" width="240" alt="Poppata in corso"><br><b>👶 Poppata in corso</b><br><sub>"Avvia poppata" fa partire il timer, che resta attivo anche chiudendo l'app: fine, cambio seno o annulla con un tocco.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/12-pannolini.png" width="240" alt="Pannolini"><br><b>👶 Pannolini</b><br><sub>Un tap per pipì, cacca o entrambi, con note facoltative: conteggi di oggi, ultimo cambio e grafico degli ultimi 7 giorni.</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="screenshots/13-crescita.png" width="240" alt="Crescita"><br><b>👶 Crescita</b><br><sub>Peso e/o altezza del bimbo con grafico dell'andamento e incremento in grammi.</sub></td>
-    <td align="center"><img src="screenshots/14-impostazioni.png" width="240" alt="Impostazioni"><br><b>Impostazioni</b><br><sub>Attiva la sezione bimbo, imposta nome, sesso (azzurro/rosa) e data di nascita; si passa da 🤰 a 👶 in alto.</sub></td>
-    <td align="center"><img src="screenshots/15-impostazioni-medicine.png" width="240" alt="Configurazione medicine"><br><b>Medicine da dare</b><br><sub>Aggiungi, togli e riordina le medicine del bimbo che compaiono come pulsanti.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/13-medicine.png" width="240" alt="Medicine"><br><b>👶 Medicine</b><br><sub>Un tap quando dai fermenti, vitamina D o K: data e ora finiscono nel foglio <i>Medicine</i>, con lo stato di oggi.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/14-crescita.png" width="240" alt="Crescita"><br><b>👶 Crescita</b><br><sub>Peso e/o altezza del bimbo con grafico dell'andamento e incremento in grammi.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/15-impostazioni.png" width="240" alt="Impostazioni"><br><b>Impostazioni</b><br><sub>Attiva la sezione bimbo, imposta nome, sesso (azzurro/rosa) e data di nascita; si passa da 🤰 a 👶 in alto. Sono salvate nel foglio, quindi valgono per chi lo condivide.</sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><img src="screenshots/16-impostazioni-medicine.png" width="240" alt="Configurazione medicine"><br><b>Medicine da dare</b><br><sub>Aggiungi, togli e riordina le medicine del bimbo che compaiono come pulsanti.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/17-foglio-dati.png" width="240" alt="Foglio dati"><br><b>Foglio dati</b><br><sub>Collega un foglio esistente (anche condiviso dal papà), creane uno nuovo per un secondo figlio, passa da uno all'altro.</sub></td>
+    <td align="center" width="33%"><img src="screenshots/18-ricollega.png" width="240" alt="Ricollegati a Google"><br><b>Ricollegati a Google</b><br><sub>Quando la sessione Google scade, un popup (e il badge ⚠️ Ricollega) ricorda quanti dati sono rimasti solo sul telefono.</sub></td>
   </tr>
   <tr>
     <td colspan="3" valign="middle">
@@ -45,7 +50,8 @@ Aprila dal browser del telefono (Chrome su Android) e scegli **"Aggiungi a scher
       <ul>
         <li>📱 Installabile su Android come app, con icona in home</li>
         <li>📊 Dati salvati in tempo reale su Google Sheets, esportabili e condivisibili col medico</li>
-        <li>⏱️ Cronometro contrazioni che salva anche offline e sincronizza appena torna la rete</li>
+        <li>👨‍👩‍👧 Mamma e papà possono usare lo stesso foglio da due telefoni: 🔄 (o il ritorno nell'app) ricarica quello che ha salvato l'altro</li>
+        <li>⏱️ Cronometro contrazioni e timer delle poppate che salvano anche offline e sincronizzano appena torna la rete</li>
         <li>👶 Sezione bimbo opzionale (poppate, pannolini, medicine e crescita), separata da quella della mamma</li>
         <li>🔒 Ogni utente ha il proprio file: l'app non vede nient'altro del tuo Drive</li>
         <li>🆓 Gratuita, open source, senza pubblicità né backend</li>
@@ -72,7 +78,7 @@ mammasalute/
 │   └── icon-512x512.png
 └── screenshots/
     ├── screenshot-portrait.png   ← usata dal manifest PWA
-    └── 01-login.png … 12-impostazioni.png   ← schermate del README
+    └── 01-login.png … 18-ricollega.png   ← schermate del README
 ```
 
 ---
@@ -163,6 +169,7 @@ python3 -m http.server 8080
 3. L'app crea automaticamente un file **"MammaSalute – Monitoraggio Gravidanza"** nel loro Google Drive
 4. Ogni rilevamento viene salvato in tempo reale nel loro foglio Google Sheets
 5. Il file è accessibile anche direttamente da Google Drive / Sheets
+6. L'accesso resta memorizzato sul telefono: quando la sessione Google scade (dopo circa un'ora) basta un tap su **"Continua"** o **"Ricollegati"** per riprendere, senza perdere i dati inseriti nel frattempo
 
 ---
 
@@ -177,12 +184,16 @@ python3 -m http.server 8080
 - ✅ Storico completo con eliminazione
 - ✅ Cronometro contrazioni (durata, intervallo, medie dell'ultima ora, avviso regola 5-1-1), salvate nel foglio `Contrazioni` dello stesso file — con coda locale se manca la rete o la sessione è scaduta
 - ✅ **Sezione bimbo** attivabile da Impostazioni (⚙️), con selettore 🤰 / 👶 in alto per passare da una sezione all'altra (la parte mamma resta utilizzabile anche dopo il parto):
-  - 🍼 **Poppate** — seno sinistro, seno destro o biberon, con durata in minuti (seno) o ml (biberon) facoltativi; propone il seno opposto all'ultimo usato, conteggi del giorno e grafico ultimi 7 giorni. Salvate nel foglio `Poppate`, con coda locale offline
+  - 🍼 **Poppate** — seno sinistro, seno destro o biberon, con durata in minuti (seno) o ml (biberon) facoltativi e note; propone il seno opposto all'ultimo usato, conteggi del giorno e grafico ultimi 7 giorni. Salvate nel foglio `Poppate`, con coda locale offline
+    - **Timer**: "▶ Avvia poppata" per il seno, poi "Fine poppata" registra inizio e durata; "Passa al seno" chiude la poppata e apre quella sull'altro seno, "Annulla" la scarta. Il timer sopravvive alla chiusura dell'app e avvisa se resta acceso da più di 90 minuti
+    - **Inserimento a mano**: inizio, durata e ora di fine sono collegati — scrivi la durata o l'ora di fine e l'altra si calcola da sola (anche a cavallo della mezzanotte)
   - 💊 **Medicine** — medicine configurabili da Impostazioni (di default fermenti lattici, vitamina D, vitamina K): un tap registra la somministrazione con data e ora, con lo stato "data oggi / non ancora". Salvate nel foglio `Medicine`, con coda locale offline
-  - 🧷 **Pannolini** — un tap per pipì, cacca o entrambi (anche con orario diverso da "adesso"), conteggi del giorno, tempo dall'ultimo cambio, grafico ultimi 7 giorni. Salvati nel foglio `Pannolini`, con coda locale offline come le contrazioni
+  - 🧷 **Pannolini** — un tap per pipì, cacca o entrambi (anche con orario diverso da "adesso" e con note facoltative), conteggi del giorno, tempo dall'ultimo cambio, grafico ultimi 7 giorni. Salvati nel foglio `Pannolini`, con coda locale offline come le contrazioni
   - 📏 **Crescita** — peso (kg o grammi) e/o altezza con grafico dell'andamento, salvati nel foglio `Crescita`
   - Nome, sesso e data di nascita (opzionali): la sezione è azzurra per un maschio e rosa per una femmina, e l'età del bimbo compare accanto ai dati
 - ✅ Sync realtime Google Sheets
+- ✅ Pulsante 🔄 in alto per ricaricare dal foglio i dati salvati da un altro dispositivo (es. il papà) senza riavviare l'app; la stessa ricarica avviene da sola quando l'app torna in primo piano
+- ✅ Sessione persistente: alla scadenza del token Google si rientra con un tap. Nel frattempo i dati restano in coda sul telefono, il badge in alto diventa **⚠️ Ricollega** e un popup ricorda di ricollegarsi indicando quanti dati non sono ancora stati inviati (al rientro nell'app e al massimo ogni 15 minuti; mai durante le contrazioni)
 - ✅ PWA installabile su Android
 - ✅ Service Worker per funzionamento offline (UI)
 - ✅ Ogni utente ha il proprio file Drive separato
