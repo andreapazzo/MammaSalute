@@ -64,7 +64,10 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   `sessionExpired()` (drops only the token, keeps user/sheet). Only `signOut()` clears everything. `signIn()` uses `google.accounts.oauth2.initTokenClient` to get an access token, then
   `afterAuth()` calls `findOrCreate()` (uses `ms_sid`; on a fresh device lists the app's own "MammaSalute…" files via
   the Drive API, else creates "MammaSalute - Monitoraggio Gravidanza") followed by `loadData()` and `loadPrefs()`. The Google access token (implicit flow,
-  no refresh token, no backend) lives ~1h; past that the user re-enters with one tap.
+  no refresh token, no backend) lives ~1h; past that the user re-enters with one tap. While signed in with an expired token
+  (`needsReauth()`), the sync badge turns into a clickable "⚠️ Ricollega" (`updateSyncBadge()`) and
+  `maybePromptReauth()` shows the `#reauth-modal` popup (with the number of queued entries) when the app returns
+  from background and at most every 15 min (`REAUTH_*`, snoozed by "Più tardi"); never on the contractions screen.
 - **Data model** — one row per measurement in a sheet named `Rilevamenti`, columns defined by `HEADERS`
   (`Data, Settimana, Peso, Sistolica, Diastolica, Note, ID, Circonferenza`). Peso/pressione/circonferenza are
   each independently nullable — a single check-in can record just one of the three metrics. Column `G` (`ID`)
