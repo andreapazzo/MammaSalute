@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v11'; // v11: popup per ricollegarsi a Google (dopo v10: più fogli)
+const CACHE_NAME = 'mammasalute-v12'; // v12: popup per ricollegarsi a Google (dopo v11: pulsante 🔄 e ricarica automatica)
 const STATIC_ASSETS = [
   './',
   'index.html',
