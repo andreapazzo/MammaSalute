@@ -230,6 +230,20 @@ body {
 #reauth-modal .rm-text  { font-size: 14px; color: var(--muted); line-height: 1.5; margin-bottom: 18px; }
 #reauth-modal .rm-text b { color: var(--danger); }
 #reauth-modal .btn-ghost { width: 100%; margin-top: 10px; background: none; color: var(--muted); }
+/* ── Popup modifica voce (es. poppata) ─────────────────────── */
+#edit-modal {
+  position: fixed; inset: 0; z-index: 140; display: none;
+  align-items: center; justify-content: center; padding: 18px;
+  background: #2E222966; backdrop-filter: blur(2px);
+}
+#edit-modal.show { display: flex; }
+#edit-modal .em-card {
+  background: var(--card); border-radius: 22px; padding: 20px 18px 16px; width: 100%; max-width: 400px;
+  max-height: 92vh; overflow-y: auto; box-shadow: 0 12px 40px #2E222940;
+}
+#edit-modal .em-title { font-size: 17px; font-weight: 800; margin-bottom: 14px; text-align: center; }
+#edit-modal .em-hint  { font-size: 11px; color: var(--muted); text-align: center; margin: -4px 0 12px; }
+#edit-modal .btn-ghost { width: 100%; margin-top: 8px; background: none; color: var(--muted); }
 #sync-badge.warn { background: #D94F4F18; color: var(--danger); cursor: pointer; }
 
 /* ── Spinner ────────────────────────────────────────────────── */
@@ -374,6 +388,10 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 .feed-timer .ft-warn { font-size:12px; font-weight:700; color:var(--danger); margin:-8px 0 12px; }
 .feed-timer .ft-row  { display:flex; gap:8px; margin-top:8px; }
 .feed-timer .ft-row .btn { flex:1; }
+.feed-timer.paused .ft-time { color:var(--muted); }
+.feed-timer .ft-paused { display:inline-block; background:var(--mauve-dk); color:#fff; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.4px; padding:2px 8px; border-radius:8px; margin-left:6px; vertical-align:middle; }
+.edit-btn { background:none; border:none; cursor:pointer; color:var(--muted); font-size:17px; padding:6px; margin-left:auto; }
+.edit-btn + .del-btn { margin-left:0; }
 .feed-opts.tri .f-input { padding-left:8px; padding-right:8px; }
 
 /* ── Medicine ───────────────────────────────────────────────── */
@@ -441,6 +459,10 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
     <button class="btn btn-primary" onclick="reauthNow()">Ricollegati</button>
     <button class="btn btn-ghost" onclick="dismissReauth()">Più tardi</button>
   </div>
+</div>
+
+<div id="edit-modal" role="dialog" aria-modal="true" onclick="if(event.target===this)closeEditModal()">
+  <div class="em-card" id="em-card"></div>
 </div>
 
 <!-- Google Identity Services — caricato dopo il DOM -->
@@ -619,7 +641,8 @@ async function reloadData(auto = false) {
     setMode(S.mode);   // tema/nav possono cambiare con le preferenze (sezione bimbo, sesso)
     // Ridisegna la schermata, ma non cancellare quanto si sta scrivendo in un form
     const typing = S.screen === 'add' || document.activeElement?.matches('input,textarea,select') ||
-      ['f-min','f-ml','f-time','f-end','f-note','ft-note','d-time','d-note'].some(id => document.getElementById(id)?.value);
+      document.getElementById('edit-modal').classList.contains('show') ||
+      ['f-min','f-ml','f-time','f-end','f-note','d-time','d-note'].some(id => document.getElementById(id)?.value);
     const ok = ['home','charts','history','settings','contractions', ...(babyOn() ? BABY_SCREENS : [])];
     if (!typing) {
       const top = document.getElementById('content').scrollTop;
@@ -836,6 +859,7 @@ function signOut() {
 // Token scaduto durante l'uso: torna alla schermata di rientro (1 tap)
 function sessionExpired() {
   clearToken();
+  closeEditModal();
   document.getElementById('reauth-modal').classList.remove('show');
   showSyncBadge(false);
   renderAuth();
@@ -1199,6 +1223,7 @@ async function deleteEntry(rowId) {
 // ── Router ──────────────────────────────────────────────────────
 function go(screen) {
   S.screen = screen;
+  closeEditModal();
   destroyCharts();
   stopContrTimer();
   if (screen !== 'contractions') releaseWakeLock();
@@ -1847,6 +1872,16 @@ async function deleteRowById(title, gid, idCol, id) {
       deleteDimension:{ range:{ sheetId:gid, dimension:'ROWS', startIndex:idx, endIndex:idx+1 } }
     }]}),
   });
+}
+
+// Riscrive la riga con l'ID dato (ID nella colonna idCol). Ritorna false se la riga non esiste più.
+async function updateRowById(title, idCol, id, row) {
+  const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${title}!${idCol}:${idCol}`);
+  const idx = (r.values || []).findIndex((x,i) => i > 0 && x[0] === id);
+  if (idx < 0) return false;
+  await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${title}!A${idx+1}:${idCol}${idx+1}?valueInputOption=RAW`,
+    { method:'PUT', body: JSON.stringify({ values:[row] }) });
+  return true;
 }
 
 async function ensureContrSheet() {
@@ -2686,6 +2721,19 @@ async function qtDelete(c, id) {
   S[c.key] = S[c.key].filter(e => e.id !== id);
 }
 
+// Modifica una voce: se è ancora in coda la sostituisce lì, altrimenti riscrive la riga sul foglio
+async function qtUpdate(c, e) {
+  const q = qtQueue(c);
+  if (q.some(x => x.id === e.id)) {
+    qtSetQueue(c, q.map(x => x.id === e.id ? e : x));
+    qtFlush(c);
+  } else {
+    if (S[c.gidProp] == null) await qtEnsure(c);
+    if (!await updateRowById(c.sheet, qtCol(c), e.id, c.row(e))) throw new Error('voce non trovata nel foglio (eliminata da un altro dispositivo?)');
+  }
+  S[c.key] = S[c.key].map(x => x.id === e.id ? e : x).sort((a,b) => a.ts - b.ts);
+}
+
 function qtAskDelete(c, id, what, rerender) {
   if (c.flushing) { toast('Sincronizzazione in corso, riprova tra un attimo'); return; }
   const e = S[c.key].find(x => x.id === id);
@@ -2804,10 +2852,26 @@ function addFeed() {
 }
 
 // ── Timer poppata (solo seno): la poppata in corso resta in localStorage ──
+// Stato: { tipo, start, paused (ms già trascorsi in pausa), pauseAt (inizio pausa in corso o null), note }
 function feedActive() {
   try { const a = JSON.parse(LS.get(sk('ms_feed_active')) || 'null'); return a && FEED[a.tipo] && a.start > 0 ? a : null; }
   catch(e) { return null; }
 }
+function setFeedActive(a) { LS.set(sk('ms_feed_active'), JSON.stringify(a)); }
+// Tempo effettivo di poppata (pause escluse)
+function feedElapsed(a, now = Date.now()) { return Math.max(0, (a.pauseAt || now) - a.start - (a.paused || 0)); }
+function toggleFeedPause() {
+  const a = feedActive();
+  if (!a) return;
+  const now = Date.now();
+  if (a.pauseAt) { a.paused = (a.paused || 0) + (now - a.pauseAt); a.pauseAt = null; }
+  else a.pauseAt = now;
+  a.note = (document.getElementById('ft-note')?.value ?? a.note ?? '');
+  setFeedActive(a);
+  try { navigator.vibrate?.(30); } catch(e) {}
+  renderFeeds();
+}
+function feedNoteInput(v) { const a = feedActive(); if (a) { a.note = v; setFeedActive(a); } }
 function fmtClock(ms) {
   const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600);
   return h ? `${h}:${pad2(Math.floor(t / 60) % 60)}:${pad2(t % 60)}` : `${pad2(Math.floor(t / 60))}:${pad2(t % 60)}`;
@@ -2816,16 +2880,16 @@ const FEED_TIMER_WARN = 90;   // minuti: probabilmente il timer è rimasto acces
 function startFeedTimer() {
   const tipo = S.feedSel;
   if (!FEED[tipo] || tipo === 'bib') { toast('Scegli seno sinistro o destro', 'err'); return; }
-  LS.set(sk('ms_feed_active'), JSON.stringify({ tipo, start: Date.now() }));
+  setFeedActive({ tipo, start: Date.now(), paused: 0, pauseAt: null, note: '' });
   renderFeeds();
 }
 // Chiude la poppata in corso e la registra; ritorna la poppata salvata (o null)
 function closeFeedTimer() {
   const a = feedActive();
   if (!a) return null;
-  const now = Date.now(), min = Math.max(1, Math.round((now - a.start) / 60000));
-  if (min > FEED_TIMER_WARN && !confirm(`Il timer è attivo da ${fmtClock(now - a.start)}. Registrare comunque la poppata?\n(Annulla per correggere: puoi annullare il timer e inserire gli orari a mano)`)) return null;
-  const note = (document.getElementById('ft-note')?.value || '').trim();
+  const el = feedElapsed(a), min = Math.max(1, Math.round(el / 60000));
+  if (min > FEED_TIMER_WARN && !confirm(`Il timer è attivo da ${fmtClock(el)}. Registrare comunque la poppata?\n(Annulla per correggere: puoi annullare il timer e inserire gli orari a mano)`)) return null;
+  const note = (document.getElementById('ft-note')?.value ?? a.note ?? '').trim();
   const f = { id:newRowId(), ts:a.start, tipo:a.tipo, min, ml:null, note };
   LS.del(sk('ms_feed_active'));
   qtAdd(QT.feed, f);
@@ -2842,7 +2906,7 @@ function switchFeedTimer() {
   const f = closeFeedTimer();
   if (!f) return;
   const tipo = f.tipo === 'sx' ? 'dx' : 'sx';
-  LS.set(sk('ms_feed_active'), JSON.stringify({ tipo, start: Date.now() }));
+  setFeedActive({ tipo, start: Date.now(), paused: 0, pauseAt: null, note: '' });
   toast(`${feedDesc(f)} registrata · ora ${FEED[tipo].label.toLowerCase()}`, 'ok');
   renderFeeds();
 }
@@ -2868,7 +2932,7 @@ function renderFeeds() {
 
   const act = feedActive();
   const lastTxt = act
-    ? `Poppata in corso (${FEED[act.tipo].label.toLowerCase()}) dalle ${localTime(act.start).slice(0,5)}`
+    ? `Poppata ${act.pauseAt ? 'in pausa' : 'in corso'} (${FEED[act.tipo].label.toLowerCase()}) dalle ${localTime(act.start).slice(0,5)}`
     : last
     ? `Ultima poppata ${fmtAgo(now - last.ts)} (${localTime(last.ts).slice(0,5)}, ${FEED[last.tipo].label.toLowerCase()})`
     : 'Nessuna poppata registrata';
@@ -2880,6 +2944,7 @@ function renderFeeds() {
           <div style="font-size:14px;font-weight:700;color:var(--ink)">${feedDesc(f)}</div>
           ${f.note ? `<div style="font-size:11px;color:var(--muted)">📝 ${esc(f.note)}</div>` : ''}
         </div>
+        <button class="edit-btn" onclick="editFeed('${esc(f.id)}')" aria-label="Modifica">✏️</button>
         <button class="del-btn" onclick="askDeleteFeed('${esc(f.id)}')">🗑</button>
       </div>`);
   if (!list) list = `<div class="empty" style="padding:20px"><div class="ei">🍼</div><p>Nessuna poppata negli ultimi giorni.</p></div>`;
@@ -2900,13 +2965,16 @@ function renderFeeds() {
 
     ${act ? `
     <div style="font-size:15px;font-weight:700;margin-bottom:10px">Poppata in corso</div>
-    <div class="feed-timer">
-      <div class="ft-lbl">${FEED[act.tipo].ico} ${FEED[act.tipo].label}</div>
-      <div class="ft-time" id="ft-time">${fmtClock(now - act.start)}</div>
-      <div class="ft-sub">iniziata alle ${localTime(act.start).slice(0,5)}</div>
-      <div class="ft-warn" id="ft-warn" style="display:${now - act.start > FEED_TIMER_WARN * 60000 ? 'block' : 'none'}">⚠️ Timer attivo da molto: ti sei dimenticata di fermarlo?</div>
-      <input type="text" class="f-input" id="ft-note" maxlength="200" placeholder="Note (facoltative)" style="margin-bottom:12px">
-      <button class="btn btn-primary" onclick="stopFeedTimer()">■ Fine poppata</button>
+    <div class="feed-timer ${act.pauseAt ? 'paused' : ''}">
+      <div class="ft-lbl">${FEED[act.tipo].ico} ${FEED[act.tipo].label}${act.pauseAt ? '<span class="ft-paused">In pausa</span>' : ''}</div>
+      <div class="ft-time" id="ft-time">${fmtClock(feedElapsed(act, now))}</div>
+      <div class="ft-sub">iniziata alle ${localTime(act.start).slice(0,5)}${act.pauseAt ? ` · in pausa dalle ${localTime(act.pauseAt).slice(0,5)}` : ''}${act.paused ? ` · pause: ${fmtClock(act.paused + (act.pauseAt ? now - act.pauseAt : 0))}` : ''}</div>
+      <div class="ft-warn" id="ft-warn" style="display:${feedElapsed(act, now) > FEED_TIMER_WARN * 60000 ? 'block' : 'none'}">⚠️ Timer attivo da molto: ti sei dimenticata di fermarlo?</div>
+      <input type="text" class="f-input" id="ft-note" maxlength="200" placeholder="Note (facoltative)" style="margin-bottom:12px" value="${esc(act.note || '')}" oninput="feedNoteInput(this.value)">
+      <div class="ft-row" style="margin-top:0">
+        <button class="btn ${act.pauseAt ? 'btn-primary' : 'btn-ghost'}" onclick="toggleFeedPause()">${act.pauseAt ? '▶ Riprendi' : '⏸ Pausa'}</button>
+        <button class="btn ${act.pauseAt ? 'btn-ghost' : 'btn-primary'}" onclick="stopFeedTimer()">■ Fine poppata</button>
+      </div>
       <div class="ft-row">
         <button class="btn btn-ghost" onclick="switchFeedTimer()">⇄ Passa al ${FEED[act.tipo === 'sx' ? 'dx' : 'sx'].short.toLowerCase()}</button>
         <button class="btn btn-danger" onclick="cancelFeedTimer()">✕ Annulla</button>
@@ -2967,10 +3035,108 @@ function renderFeeds() {
   if (act) contrTimer = setInterval(() => {
     const a = feedActive(), t = document.getElementById('ft-time');
     if (!a || !t) return;
-    t.textContent = fmtClock(Date.now() - a.start);
+    t.textContent = fmtClock(feedElapsed(a));
     const w = document.getElementById('ft-warn');
-    if (w) w.style.display = Date.now() - a.start > FEED_TIMER_WARN * 60000 ? 'block' : 'none';
+    if (w) w.style.display = feedElapsed(a) > FEED_TIMER_WARN * 60000 ? 'block' : 'none';
   }, 500);
+}
+
+// ── Modifica di una poppata già registrata ──
+let editFeedId = null, editFeedTipo = null;
+function editFeed(id) {
+  if (QT.feed.flushing) { toast('Sincronizzazione in corso, riprova tra un attimo'); return; }
+  const f = S.feeds.find(x => x.id === id);
+  if (!f) return;
+  editFeedId = id; editFeedTipo = f.tipo;
+  const tb = t => `<button class="feed-btn ${t} ${f.tipo===t?'sel':''}" data-t="${t}" onclick="editFeedType('${t}')" style="padding:10px 4px">
+      <span class="di" style="font-size:26px">${FEED[t].ico}</span><span class="dl">${FEED[t].short}</span></button>`;
+  document.getElementById('em-card').innerHTML = `
+    <div class="em-title">✏️ Modifica poppata</div>
+    <div class="diap-grid" style="margin-bottom:12px">${tb('sx')}${tb('dx')}${tb('bib')}</div>
+    <div class="feed-opts">
+      <div>
+        <label class="f-label">Giorno</label>
+        <input type="date" class="f-input" id="fe-date" value="${localDate(f.ts)}" max="${localDate(Date.now())}">
+      </div>
+      <div>
+        <label class="f-label" id="fe-time-lbl">${f.tipo==='bib'?'Orario':'Inizio'}</label>
+        <input type="time" class="f-input" id="fe-time" value="${localTime(f.ts).slice(0,5)}" oninput="editFeedSync('time')">
+      </div>
+      <div id="fe-min-box" style="display:${f.tipo==='bib'?'none':'block'}">
+        <label class="f-label">Durata (min)</label>
+        <input type="number" inputmode="numeric" min="1" max="300" class="f-input" id="fe-min" value="${f.min ?? ''}" placeholder="es. 15" oninput="editFeedSync('min')">
+      </div>
+      <div id="fe-end-box" style="display:${f.tipo==='bib'?'none':'block'}">
+        <label class="f-label">Fine</label>
+        <input type="time" class="f-input" id="fe-end" value="${f.min != null ? localTime(f.ts + f.min * 60000).slice(0,5) : ''}" oninput="editFeedSync('end')">
+      </div>
+      <div id="fe-ml-box" style="display:${f.tipo==='bib'?'block':'none'}">
+        <label class="f-label">Quantità (ml)</label>
+        <input type="number" inputmode="numeric" min="1" max="1000" class="f-input" id="fe-ml" value="${f.ml ?? ''}" placeholder="es. 90">
+      </div>
+      <div style="grid-column:1/-1">
+        <label class="f-label">Note</label>
+        <input type="text" class="f-input" id="fe-note" maxlength="200" value="${esc(f.note || '')}" placeholder="es. rigurgito, si è addormentata…">
+      </div>
+    </div>
+    <div class="em-hint">Cambiando inizio o durata si aggiorna la fine (e viceversa)</div>
+    <button class="btn btn-primary" id="fe-save" onclick="saveEditFeed()">Salva modifiche</button>
+    <button class="btn btn-ghost" onclick="closeEditModal()">Annulla</button>`;
+  document.getElementById('edit-modal').classList.add('show');
+}
+function editFeedType(t) {
+  editFeedTipo = t;
+  const bib = t === 'bib';
+  document.querySelectorAll('#em-card .feed-btn').forEach(b => b.classList.toggle('sel', b.dataset.t === t));
+  document.getElementById('fe-min-box').style.display = bib ? 'none' : 'block';
+  document.getElementById('fe-end-box').style.display = bib ? 'none' : 'block';
+  document.getElementById('fe-ml-box').style.display  = bib ? 'block' : 'none';
+  document.getElementById('fe-time-lbl').textContent  = bib ? 'Orario' : 'Inizio';
+}
+// Inizio/durata → ricalcola la fine; fine → ricalcola la durata
+function editFeedSync(src) {
+  const tEl = document.getElementById('fe-time'), mEl = document.getElementById('fe-min'), eEl = document.getElementById('fe-end');
+  const st = hmToMin(tEl.value), d = optNum(mEl.value), en = hmToMin(eEl.value);
+  if (st == null) return;
+  if (src === 'end') { if (en != null) mEl.value = ((en - st) + 1440) % 1440 || ''; }
+  else eEl.value = d != null ? minToHm(st + Math.round(d)) : '';
+}
+function closeEditModal() {
+  document.getElementById('edit-modal').classList.remove('show');
+  editFeedId = null;
+}
+async function saveEditFeed() {
+  const old = S.feeds.find(x => x.id === editFeedId);
+  if (!old) { closeEditModal(); return; }
+  if (QT.feed.flushing) { toast('Sincronizzazione in corso, riprova tra un attimo'); return; }
+  const tipo = editFeedTipo, date = document.getElementById('fe-date').value, time = document.getElementById('fe-time').value;
+  if (!date || !time) { toast('Indica giorno e orario', 'err'); return; }
+  const ts = tsFrom(date, time);
+  if (isNaN(ts)) { toast('Data o orario non validi', 'err'); return; }
+  if (ts > Date.now() + 60000) { toast('L\'orario è nel futuro', 'err'); return; }
+  let min = null, ml = null;
+  if (tipo === 'bib') {
+    const raw = document.getElementById('fe-ml').value;
+    ml = optNum(raw);
+    if (String(raw).trim() && (ml == null || ml > 1000)) { toast('Quantità in ml non valida', 'err'); return; }
+  } else {
+    const raw = document.getElementById('fe-min').value;
+    min = optNum(raw);
+    if (String(raw).trim() && (min == null || min > 300)) { toast('Durata in minuti non valida (max 300)', 'err'); return; }
+  }
+  const f = { ...old, ts, tipo, min: min != null ? Math.round(min) : null, ml: ml != null ? Math.round(ml) : null,
+              note: document.getElementById('fe-note').value.trim() };
+  const btn = document.getElementById('fe-save');
+  btn.disabled = true; btn.textContent = 'Salvataggio…';
+  try {
+    await qtUpdate(QT.feed, f);
+    closeEditModal();
+    toast('Poppata aggiornata', 'ok');
+    if (S.screen === 'feeds') renderFeeds();
+  } catch(err) {
+    toast('Errore: ' + err.message, 'err');
+    btn.disabled = false; btn.textContent = 'Salva modifiche';
+  }
 }
 
 function askDeleteFeed(id) {
@@ -3502,7 +3668,7 @@ document.addEventListener('visibilitychange', () => {
   } else if (BABY_SCREENS.includes(S.screen) && S.chrome) {
     flushBabyQueues();
     // aggiorna "ultimo/a … X fa", senza perdere quanto già scritto nei form
-    const typing = ['f-min','f-ml','f-time','f-end','f-note','ft-note','d-time','d-note'].some(id => document.getElementById(id)?.value);
+    const typing = ['f-min','f-ml','f-time','f-end','f-note','d-time','d-note'].some(id => document.getElementById(id)?.value);
     if (S.screen === 'diapers' && !typing) renderDiapers();
     else if (S.screen === 'meds') renderMeds();
     else if (S.screen === 'feeds' && !typing) renderFeeds();

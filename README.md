@@ -177,7 +177,7 @@ python3 -m http.server 8080
 - ✅ Storico completo con eliminazione
 - ✅ Cronometro contrazioni (durata, intervallo, medie dell'ultima ora, avviso regola 5-1-1), salvate nel foglio `Contrazioni` dello stesso file — con coda locale se manca la rete o la sessione è scaduta
 - ✅ **Sezione bimbo** attivabile da Impostazioni (⚙️), con selettore 🤰 / 👶 in alto per passare da una sezione all'altra (la parte mamma resta utilizzabile anche dopo il parto):
-  - 🍼 **Poppate** — seno sinistro, seno destro o biberon, con durata in minuti (seno) o ml (biberon) facoltativi; propone il seno opposto all'ultimo usato, conteggi del giorno e grafico ultimi 7 giorni. Salvate nel foglio `Poppate`, con coda locale offline
+  - 🍼 **Poppate** — seno sinistro, seno destro o biberon, con durata in minuti (seno) o ml (biberon) facoltativi; propone il seno opposto all'ultimo usato, timer con pausa/riprendi (le pause non contano nella durata), poppate già inserite modificabili (✏️: tipo, giorno, orario, durata/ml, note), conteggi del giorno e grafico ultimi 7 giorni. Salvate nel foglio `Poppate`, con coda locale offline
   - 💊 **Medicine** — medicine configurabili da Impostazioni (di default fermenti lattici, vitamina D, vitamina K): un tap registra la somministrazione con data e ora, con lo stato "data oggi / non ancora". Salvate nel foglio `Medicine`, con coda locale offline
   - 🧷 **Pannolini** — un tap per pipì, cacca o entrambi (anche con orario diverso da "adesso"), conteggi del giorno, tempo dall'ultimo cambio, grafico ultimi 7 giorni. Salvati nel foglio `Pannolini`, con coda locale offline come le contrazioni
   - 📏 **Crescita** — peso (kg o grammi) e/o altezza con grafico dell'andamento, salvati nel foglio `Crescita`
