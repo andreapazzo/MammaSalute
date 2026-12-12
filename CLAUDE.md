@@ -93,9 +93,12 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   deletes a row by app-generated ID. Contrazioni, Pannolini, Poppate, Medicine and Crescita all use them.
 - **Bimbo: Poppate / Medicine** — built on a generic offline-queue helper: `QT.feed` / `QT.med` configs (sheet,
   headers, gid/queue localStorage keys, `row`/`parse` mappers) driven by `qtLoad`, `qtFlush`, `qtAdd`, `qtDelete`,
-  `qtUpdateSync`; `flushBabyQueues()` flushes them together with Pannolini. Tab `Poppate` (`FEED_HEADERS`:
+  `qtUpdateSync`, `qtUpdate` (edits an entry: in the queue if not yet sent, else rewrites the row via
+  `updateRowById()`); `flushBabyQueues()` flushes them together with Pannolini. Tab `Poppate` (`FEED_HEADERS`:
   `Data, Ora, Tipo, Durata (min), Quantità (ml), Note, ID`; Tipo `Seno sinistro|Seno destro|Biberon` ↔ `sx|dx|bib`
-  via `parseFeed`; queue `ms_feed_queue`, gid `ms_fgid`). Tab `Medicine` (`MED_HEADERS`: `Data, Ora, Medicina, Note,
+  via `parseFeed`; queue `ms_feed_queue`, gid `ms_fgid`). The breast timer state `ms_feed_active` is
+  `{tipo, start, paused, pauseAt, note}`: `toggleFeedPause()` pauses/resumes, `feedElapsed()` excludes pauses from
+  the recorded duration. ✏️ on a feed opens `editFeed()` in the generic `#edit-modal` (`saveEditFeed()` → `qtUpdate`). Tab `Medicine` (`MED_HEADERS`: `Data, Ora, Medicina, Note,
   ID`; queue `ms_med_queue`, gid `ms_mgid`). The configured medicine list is a sheet preference
   (`meds`, one per line, defaults `DEFAULT_MEDS`) edited in Settings; log rows store the medicine name, so removing
   one from the list keeps its history.
