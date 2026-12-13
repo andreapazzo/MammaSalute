@@ -90,8 +90,8 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   mid-labor — the queue is flushed after re-auth / on `online`).
 - **Extra tabs helper** — `ensureTab(title, headers, cacheKey, color)` finds/creates a tab (ID must be the last
   header column, which gets hidden) and caches its gid in localStorage; `deleteRowById(title, gid, idCol, id)`
-  deletes a row by app-generated ID. Contrazioni, Pannolini, Poppate, Medicine and Crescita all use them.
-- **Bimbo: Poppate / Medicine** — built on a generic offline-queue helper: `QT.feed` / `QT.med` configs (sheet,
+  deletes a row by app-generated ID. Contrazioni, Pannolini, Poppate, Medicine, Note and Crescita all use them.
+- **Bimbo: Poppate / Medicine / Note** — built on a generic offline-queue helper: `QT.feed` / `QT.med` / `QT.note` configs (sheet,
   headers, gid/queue localStorage keys, `row`/`parse` mappers) driven by `qtLoad`, `qtFlush`, `qtAdd`, `qtDelete`,
   `qtUpdateSync`, `qtUpdate` (edits an entry: in the queue if not yet sent, else rewrites the row via
   `updateRowById()`); `flushBabyQueues()` flushes them together with Pannolini. Tab `Poppate` (`FEED_HEADERS`:
@@ -102,6 +102,17 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   ID`; queue `ms_med_queue`, gid `ms_mgid`). The configured medicine list is a sheet preference
   (`meds`, one per line, defaults `DEFAULT_MEDS`) edited in Settings; log rows store the medicine name, so removing
   one from the list keeps its history.
+- **Bimbo: Note** — `QT.note`, tab `Note` (`NOTE_HEADERS`: `Data, Ora, Nota, Evasa il, Ordine, ID`; queue `ms_note_queue`, gid
+  `ms_ngid`). Entry `{id, ts, testo, evasa, ord}`: `ts` is when the note was written (kept on edit), `evasa` is the ISO
+  date it was discussed with the midwife/paediatrician (`''` = still open), `ord` the manual position (higher = on top;
+  `null` = by date, below ordered ones; `openNotes()` sorts). ↕️ Riordina (`S.noteReorder`) shows a ⠿ drag handle (pointer events:
+  `noteDragStart/Move/End`, live DOM swap past a neighbour's midpoint, auto-scroll of `#content` near its edges) and
+  ▲▼ (`moveNote()`); both end in `applyNoteOrder()`, which renumbers the open notes n…1 and `saveNoteOrder()` writes only the changed `Ordine` cells (queue or one
+  `values:batchUpdate`), chained in `noteOrdChain`. Tabs from before the `Ordine` column get it inserted by
+  `migrateNoteSheet()` (a `QT` config's optional `migrate` runs in `qtEnsure`; `qtReady()` calls it before writes;
+  done-flag `ms_note_cols:<sid>`). `renderNotes` (tabs "Da condividere"/"Evase", `S.noteTab`), `editNote`/`evadeNote`
+  in `#edit-modal`, `reopenNote`, `askDeleteNote`, `shareNotes()` (Web Share API, clipboard fallback). All edits go
+  through `qtUpdate`.
 - **Bimbo: Pannolini** — tab `Pannolini` (`DIAP_HEADERS`: `Data, Ora, Tipo, Note, ID`; Tipo is `Pipì`, `Cacca`
   or `Pipì + Cacca`, parsed back by `parseTipo`). One tap = one entry; same offline-queue pattern as contractions
   (`ms_diap_queue`, `flushDiapQueue()`, gid cached in `ms_dgid`).
