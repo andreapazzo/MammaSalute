@@ -102,10 +102,9 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   ID`; queue `ms_med_queue`, gid `ms_mgid`). The configured medicine list is a sheet preference
   (`meds`, one per line, defaults `DEFAULT_MEDS`) edited in Settings; log rows store the medicine name, so removing
   one from the list keeps its history.
-- **Bimbo: Note** — `QT.note`, tab `Note` (`NOTE_HEADERS`: `Data, Ora, Per, Nota, Evasa il, Condivisa con, ID`; queue
-  `ms_note_queue`, gid `ms_ngid`). Entry `{id, ts, per, testo, evasa, con}`: `ts` is when the note was written (kept on
-  edit), `per`/`con` are `ost|ped|''` (`NOTE_PRO`, parsed by `parsePro`), `evasa` is the ISO date it was shared with the
-  professional (`''` = still open). `renderNotes` (tabs "Da condividere"/"Evase", `S.noteTab`), `editNote`/`evadeNote`
+- **Bimbo: Note** — `QT.note`, tab `Note` (`NOTE_HEADERS`: `Data, Ora, Nota, Evasa il, ID`; queue `ms_note_queue`, gid
+  `ms_ngid`). Entry `{id, ts, testo, evasa}`: `ts` is when the note was written (kept on edit), `evasa` is the ISO
+  date it was discussed with the midwife/paediatrician (`''` = still open). `renderNotes` (tabs "Da condividere"/"Evase", `S.noteTab`), `editNote`/`evadeNote`
   in `#edit-modal`, `reopenNote`, `askDeleteNote`, `shareNotes()` (Web Share API, clipboard fallback). All edits go
   through `qtUpdate`.
 - **Bimbo: Pannolini** — tab `Pannolini` (`DIAP_HEADERS`: `Data, Ora, Tipo, Note, ID`; Tipo is `Pipì`, `Cacca`
