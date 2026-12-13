@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v16'; // v16: trascinamento col dito delle note (dopo v15: riordino delle note)
+const CACHE_NAME = 'mammasalute-v14'; // v14: note per ostetrica/pediatra nella sezione bimbo, con riordino (dopo v13: pausa timer poppata e modifica poppate)
 const STATIC_ASSETS = [
   './',
   'index.html',
