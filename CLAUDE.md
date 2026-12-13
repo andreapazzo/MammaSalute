@@ -105,8 +105,9 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
 - **Bimbo: Note** — `QT.note`, tab `Note` (`NOTE_HEADERS`: `Data, Ora, Nota, Evasa il, Ordine, ID`; queue `ms_note_queue`, gid
   `ms_ngid`). Entry `{id, ts, testo, evasa, ord}`: `ts` is when the note was written (kept on edit), `evasa` is the ISO
   date it was discussed with the midwife/paediatrician (`''` = still open), `ord` the manual position (higher = on top;
-  `null` = by date, below ordered ones; `openNotes()` sorts). ↕️ Riordina (`S.noteReorder`) shows ▲▼: `moveNote()`
-  renumbers the open notes n…1 and `saveNoteOrder()` writes only the changed `Ordine` cells (queue or one
+  `null` = by date, below ordered ones; `openNotes()` sorts). ↕️ Riordina (`S.noteReorder`) shows a ⠿ drag handle (pointer events:
+  `noteDragStart/Move/End`, live DOM swap past a neighbour's midpoint, auto-scroll of `#content` near its edges) and
+  ▲▼ (`moveNote()`); both end in `applyNoteOrder()`, which renumbers the open notes n…1 and `saveNoteOrder()` writes only the changed `Ordine` cells (queue or one
   `values:batchUpdate`), chained in `noteOrdChain`. Tabs from before the `Ordine` column get it inserted by
   `migrateNoteSheet()` (a `QT` config's optional `migrate` runs in `qtEnsure`; `qtReady()` calls it before writes;
   done-flag `ms_note_cols:<sid>`). `renderNotes` (tabs "Da condividere"/"Evase", `S.noteTab`), `editNote`/`evadeNote`

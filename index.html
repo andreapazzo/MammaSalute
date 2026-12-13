@@ -418,6 +418,11 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 .note-share { flex:1; margin:0; border:1.5px dashed var(--border); color:var(--mauve-dk); }
 .note-share.on { background:var(--mauve-dk); border-style:solid; border-color:var(--mauve-dk); color:#fff; }
 .note-item.reorder { display:flex; align-items:center; gap:10px; padding-bottom:12px; }
+.note-item.reorder .note-text { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.note-item.dragging { position:relative; z-index:5; box-shadow:0 10px 30px #00000030; border-color:var(--mauve-dk); transition:none; }
+.note-grip { align-self:stretch; display:flex; align-items:center; justify-content:center; width:34px; margin:-4px 0 -4px -6px;
+  font-size:24px; color:var(--muted); cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; border-radius:10px; }
+.note-item.dragging .note-grip { color:var(--mauve-dk); cursor:grabbing; }
 .note-move { display:flex; flex-direction:column; gap:6px; }
 .note-move button { width:44px; height:38px; border-radius:12px; border:1.5px solid var(--border); background:var(--input); color:var(--mauve-dk); font-size:16px; cursor:pointer; }
 .note-move button:disabled { opacity:.3; cursor:default; }
@@ -3330,6 +3335,10 @@ function moveNote(id, dir) {
   const list = openNotes(), i = list.findIndex(n => n.id === id), j = i + dir;
   if (i < 0 || j < 0 || j >= list.length) return;
   [list[i], list[j]] = [list[j], list[i]];
+  applyNoteOrder(list);
+}
+// Applica un nuovo ordine delle note aperte (array dall'alto in basso): rinumera n…1 e salva le cambiate
+function applyNoteOrder(list) {
   const changed = [];
   list.forEach((n, k) => {
     const ord = list.length - k;
@@ -3344,6 +3353,63 @@ function moveNote(id, dir) {
     if (S.screen === 'notes') renderNotes();
   });
 }
+// ── Trascinamento col dito (maniglia ⠿, in modalità Riordina) ──
+// La nota segue il dito; quando supera la metà di un'altra si scambiano di posto nel DOM.
+// Vicino ai bordi della schermata l'elenco scorre da solo. Al rilascio si salva il nuovo ordine.
+let noteDrag = null;
+function noteDragStart(ev, id) {
+  if (noteBusy()) return;
+  const item = ev.target.closest('.note-item');
+  if (!item || noteDrag) return;
+  ev.preventDefault();
+  const box = document.getElementById('content');
+  item.classList.add('dragging');
+  ev.target.setPointerCapture?.(ev.pointerId);
+  noteDrag = { id, item, box, pid:ev.pointerId, y:ev.clientY, y0:ev.clientY,
+               top0:item.offsetTop, scroll0:box.scrollTop, raf:0 };
+  try { navigator.vibrate?.(15); } catch(e) {}
+  const loop = () => {
+    if (!noteDrag) return;
+    const r = box.getBoundingClientRect(), edge = 70;
+    let v = 0;
+    if (noteDrag.y < r.top + edge) v = -Math.ceil((r.top + edge - noteDrag.y) / 6);
+    else if (noteDrag.y > r.bottom - edge) v = Math.ceil((noteDrag.y - (r.bottom - edge)) / 6);
+    if (v) { box.scrollTop += v; noteDragUpdate(); }
+    noteDrag.raf = requestAnimationFrame(loop);
+  };
+  noteDrag.raf = requestAnimationFrame(loop);
+}
+function noteDragMove(ev) {
+  if (!noteDrag || ev.pointerId !== noteDrag.pid) return;
+  ev.preventDefault();
+  noteDrag.y = ev.clientY;
+  noteDragUpdate();
+}
+function noteDragUpdate() {
+  const d = noteDrag, item = d.item;
+  // posizione desiderata del bordo superiore della nota (coordinate del contenuto)
+  const want = d.top0 + (d.y - d.y0) + (d.box.scrollTop - d.scroll0);
+  const mid = want + item.offsetHeight / 2;
+  const prev = item.previousElementSibling, next = item.nextElementSibling;
+  if (prev?.classList.contains('note-item') && mid < prev.offsetTop + prev.offsetHeight / 2) item.parentNode.insertBefore(item, prev);
+  else if (next?.classList.contains('note-item') && mid > next.offsetTop + next.offsetHeight / 2) item.parentNode.insertBefore(next, item);
+  item.style.transform = `translateY(${want - item.offsetTop}px)`;
+}
+function noteDragEnd(ev) {
+  if (!noteDrag || (ev && ev.pointerId !== noteDrag.pid)) return;
+  const d = noteDrag;
+  noteDrag = null;
+  cancelAnimationFrame(d.raf);
+  d.item.classList.remove('dragging');
+  d.item.style.transform = '';
+  const ids = [...d.item.parentNode.querySelectorAll('.note-item[data-id]')].map(el => el.dataset.id);
+  const open = openNotes(), byId = Object.fromEntries(open.map(n => [n.id, n]));
+  const list = ids.map(id => byId[id]).filter(Boolean);
+  if (list.length !== open.length) { renderNotes(); return; }
+  if (list.some((n, k) => n !== open[k])) applyNoteOrder(list);
+  else renderNotes();
+}
+
 // Scrive la colonna Ordine: nella coda locale per le note non ancora inviate, sul foglio (una sola richiesta) per le altre
 async function saveNoteOrder(changed, sid) {
   if (!changed.length || S.sheetId !== sid) return;
@@ -3384,7 +3450,9 @@ function renderNotes() {
     : [...done].sort((a, b) => b.evasa.localeCompare(a.evasa) || b.ts - a.ts);   // evase più di recente in alto
 
   const items = list.map((n, i) => reorder ? `
-    <div class="note-item reorder">
+    <div class="note-item reorder" data-id="${esc(n.id)}">
+      <div class="note-grip" onpointerdown="noteDragStart(event,'${esc(n.id)}')" onpointermove="noteDragMove(event)"
+           onpointerup="noteDragEnd(event)" onpointercancel="noteDragEnd(event)" aria-label="Trascina per spostare">⠿</div>
       <div style="flex:1;min-width:0">
         <div class="note-head">🗓 Scritta il ${fmtNoteTs(n.ts)}</div>
         <div class="note-text">${esc(n.testo)}</div>
@@ -3434,7 +3502,7 @@ function renderNotes() {
       ${reorder ? '' : `<button class="btn btn-ghost note-share" onclick="shareNotes()">📤 Condividi</button>`}
       ${open.length > 1 ? `<button class="btn btn-ghost note-share ${reorder ? 'on' : ''}" onclick="toggleNoteReorder()">${reorder ? '✓ Fatto' : '↕️ Riordina'}</button>` : ''}
     </div>
-    ${reorder ? `<div class="em-hint" style="font-size:12px;color:var(--muted);text-align:center;margin-bottom:10px">Usa ▲▼ per avvicinare le note sullo stesso argomento</div>` : ''}` : ''}
+    ${reorder ? `<div class="em-hint" style="font-size:12px;color:var(--muted);text-align:center;margin-bottom:10px">Trascina ⠿ col dito (o usa ▲▼) per avvicinare le note sullo stesso argomento</div>` : ''}` : ''}
     ${items || empty}
     <div class="alert info" style="margin-top:10px">
       📊 Annota qui dubbi e osservazioni da riferire a ostetrica o pediatra; evadile quando ne hai parlato. Sono salvate nel foglio <b>Note</b> del tuo Google Sheets, con la data in cui le hai scritte e quella in cui le hai evase.
