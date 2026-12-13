@@ -102,9 +102,14 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   ID`; queue `ms_med_queue`, gid `ms_mgid`). The configured medicine list is a sheet preference
   (`meds`, one per line, defaults `DEFAULT_MEDS`) edited in Settings; log rows store the medicine name, so removing
   one from the list keeps its history.
-- **Bimbo: Note** — `QT.note`, tab `Note` (`NOTE_HEADERS`: `Data, Ora, Nota, Evasa il, ID`; queue `ms_note_queue`, gid
-  `ms_ngid`). Entry `{id, ts, testo, evasa}`: `ts` is when the note was written (kept on edit), `evasa` is the ISO
-  date it was discussed with the midwife/paediatrician (`''` = still open). `renderNotes` (tabs "Da condividere"/"Evase", `S.noteTab`), `editNote`/`evadeNote`
+- **Bimbo: Note** — `QT.note`, tab `Note` (`NOTE_HEADERS`: `Data, Ora, Nota, Evasa il, Ordine, ID`; queue `ms_note_queue`, gid
+  `ms_ngid`). Entry `{id, ts, testo, evasa, ord}`: `ts` is when the note was written (kept on edit), `evasa` is the ISO
+  date it was discussed with the midwife/paediatrician (`''` = still open), `ord` the manual position (higher = on top;
+  `null` = by date, below ordered ones; `openNotes()` sorts). ↕️ Riordina (`S.noteReorder`) shows ▲▼: `moveNote()`
+  renumbers the open notes n…1 and `saveNoteOrder()` writes only the changed `Ordine` cells (queue or one
+  `values:batchUpdate`), chained in `noteOrdChain`. Tabs from before the `Ordine` column get it inserted by
+  `migrateNoteSheet()` (a `QT` config's optional `migrate` runs in `qtEnsure`; `qtReady()` calls it before writes;
+  done-flag `ms_note_cols:<sid>`). `renderNotes` (tabs "Da condividere"/"Evase", `S.noteTab`), `editNote`/`evadeNote`
   in `#edit-modal`, `reopenNote`, `askDeleteNote`, `shareNotes()` (Web Share API, clipboard fallback). All edits go
   through `qtUpdate`.
 - **Bimbo: Pannolini** — tab `Pannolini` (`DIAP_HEADERS`: `Data, Ora, Tipo, Note, ID`; Tipo is `Pipì`, `Cacca`

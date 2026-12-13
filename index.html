@@ -414,7 +414,13 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 .note-tabs { display:flex; background:var(--input); border-radius:14px; padding:4px; margin-bottom:12px; }
 .note-tabs button { flex:1; border:none; background:none; border-radius:11px; padding:9px 4px; font-size:13px; font-weight:700; color:var(--muted); cursor:pointer; font-family:inherit; }
 .note-tabs button.on { background:var(--card); color:var(--mauve-dk); box-shadow:0 1px 4px #00000014; }
-.note-share { margin:0 0 12px; border:1.5px dashed var(--border); color:var(--mauve-dk); }
+.note-tools { display:flex; gap:8px; margin-bottom:12px; }
+.note-share { flex:1; margin:0; border:1.5px dashed var(--border); color:var(--mauve-dk); }
+.note-share.on { background:var(--mauve-dk); border-style:solid; border-color:var(--mauve-dk); color:#fff; }
+.note-item.reorder { display:flex; align-items:center; gap:10px; padding-bottom:12px; }
+.note-move { display:flex; flex-direction:column; gap:6px; }
+.note-move button { width:44px; height:38px; border-radius:12px; border:1.5px solid var(--border); background:var(--input); color:var(--mauve-dk); font-size:16px; cursor:pointer; }
+.note-move button:disabled { opacity:.3; cursor:default; }
 .note-item { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:12px 14px 6px; margin-bottom:10px; }
 .note-item.done { background:#F3F8F4; border-color:#CFE3D3; }
 .note-head { font-size:11px; color:var(--muted); font-weight:600; margin-bottom:6px; }
@@ -523,9 +529,10 @@ const S = {
   feedLink: null,     // 'min'|'end': quale tra durata e ora fine ha scritto l'utente (l'altro è calcolato)
   meds: [],           // [{id,ts,med,note}] — medicine date al bimbo, ordinate per ts
   medGid: null,       // sheetId (gid) del foglio "Medicine"
-  notes: [],          // [{id,ts,testo,evasa}] — note da condividere con ostetrica/pediatra (evasa = data ISO, '' = aperta)
+  notes: [],          // [{id,ts,testo,evasa,ord}] — ord: posizione scelta (più alto = più in alto, null = per data) — note da condividere con ostetrica/pediatra (evasa = data ISO, '' = aperta)
   noteGid: null,      // sheetId (gid) del foglio "Note"
   noteTab: 'open',    // 'open' (da condividere) | 'done' (evase)
+  noteReorder: false, // modalità riordino delle note aperte (frecce ▲▼)
   prefs: {},          // preferenze del foglio attivo (scheda "Impostazioni"): baby_on, baby_name, baby_sex, baby_birth, meds
 };
 
@@ -556,7 +563,7 @@ function pendingCount(sid) {
 // Dimentica un foglio su questo dispositivo (il file su Drive non viene toccato)
 function forgetSheet(id) {
   setSheetList(sheetList().filter(x => x.id !== id));
-  LS.del(...QUEUE_KEYS.map(k => sk(k, id)), sk('ms_contr_active', id), sk('ms_feed_active', id), sk('ms_prefs', id), sk('ms_prefs_dirty', id));
+  LS.del(...QUEUE_KEYS.map(k => sk(k, id)), sk('ms_contr_active', id), sk('ms_feed_active', id), sk('ms_prefs', id), sk('ms_prefs_dirty', id), sk('ms_note_cols', id));
 }
 // Versioni precedenti: code non legate a un foglio → le assegna al foglio in uso
 function migrateLegacyQueues(sid) {
@@ -2632,13 +2639,29 @@ const FEED = {
 };
 const DEFAULT_MEDS = ['Fermenti lattici', 'Vitamina D', 'Vitamina K'];
 const NOTE_SHEET   = 'Note';
-const NOTE_HEADERS = ['Data','Ora','Nota','Evasa il','ID'];
+const NOTE_HEADERS = ['Data','Ora','Nota','Evasa il','Ordine','ID'];
 // "2026-12-03" oppure "3/12/2026" (riga modificata a mano) → ISO; altro → ''
 function parseIsoDate(v) {
   v = String(v || '').trim();
   const m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (m) return `${m[3]}-${pad2(m[2])}-${pad2(m[1])}`;
   return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+}
+function optOrd(v) { const n = parseInt(String(v ?? '').trim(), 10); return isNaN(n) ? null : n; }
+// Schede "Note" create prima della colonna Ordine (Data, Ora, Nota, Evasa il, ID): inserisce la colonna prima di ID
+async function migrateNoteSheet() {
+  const sid = S.sheetId, flag = sk('ms_note_cols', sid);
+  if (LS.get(flag) === '6') return;
+  const base = `https://sheets.googleapis.com/v4/spreadsheets/${sid}`;
+  const r = await gFetch(`${base}/values/${NOTE_SHEET}!A1:Z1`);
+  const h = (r.values || [])[0] || [];
+  if (!h.includes('Ordine') && h[4] === 'ID') {
+    await gFetch(`${base}:batchUpdate`, { method:'POST', body: JSON.stringify({ requests:[
+      { insertDimension:{ range:{ sheetId:S.noteGid, dimension:'COLUMNS', startIndex:4, endIndex:5 }, inheritFromBefore:true } },
+    ]})});
+    await gFetch(`${base}/values/${NOTE_SHEET}!E1?valueInputOption=RAW`, { method:'PUT', body: JSON.stringify({ values:[['Ordine']] }) });
+  }
+  LS.set(flag, '6');
 }
 
 function parseFeed(s) {
@@ -2687,14 +2710,19 @@ const QT = {
   note: {
     sheet:NOTE_SHEET, headers:NOTE_HEADERS, gidKey:'ms_ngid', qKey:'ms_note_queue',
     name:'note', key:'notes', gidProp:'noteGid', syncId:'note-sync', noun:['nota','note'], flushing:false,
-    row:   n => [localDate(n.ts), localTime(n.ts).slice(0,5), n.testo || '', n.evasa || '', n.id],
-    parse: x => ({ id:x[4], ts:tsFrom(x[0], x[1]), testo:x[2] || '', evasa:parseIsoDate(x[3]) }),
+    row:   n => [localDate(n.ts), localTime(n.ts).slice(0,5), n.testo || '', n.evasa || '', n.ord ?? '', n.id],
+    parse: x => ({ id:x[5], ts:tsFrom(x[0], x[1]), testo:x[2] || '', evasa:parseIsoDate(x[3]), ord:optOrd(x[4]) }),
+    migrate: () => migrateNoteSheet(),
   },
 };
 function qtCol(c)   { return String.fromCharCode(64 + c.headers.length); }   // ultima colonna = ID
 function qtQueue(c, sid = S.sheetId) { try { return JSON.parse(LS.get(sk(c.qKey, sid)) || '[]'); } catch(e) { return []; } }
 function qtSetQueue(c, q, sid = S.sheetId) { LS.set(sk(c.qKey, sid), JSON.stringify(q)); }
-async function qtEnsure(c) { S[c.gidProp] = await ensureTab(c.sheet, c.headers, c.gidKey, BABY_COLOR); }
+async function qtEnsure(c) {
+  S[c.gidProp] = await ensureTab(c.sheet, c.headers, c.gidKey, BABY_COLOR);
+  if (c.migrate) await c.migrate();   // aggiorna le colonne di una scheda creata da una versione precedente
+}
+async function qtReady(c) { if (S[c.gidProp] == null || c.migrate) await qtEnsure(c); }
 
 async function qtLoad(c) {
   try {
@@ -2717,7 +2745,7 @@ async function qtFlush(c) {
   c.flushing = true;
   qtUpdateSync(c);
   try {
-    if (S[c.gidProp] == null) await qtEnsure(c);
+    await qtReady(c);
     if (S.sheetId !== sid) return;
     await gFetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${c.sheet}!A:${qtCol(c)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
@@ -2748,7 +2776,7 @@ async function qtDelete(c, id) {
   if (q.some(e => e.id === id)) {
     qtSetQueue(c, q.filter(e => e.id !== id));   // mai arrivato su Sheets
   } else {
-    if (S[c.gidProp] == null) await qtEnsure(c);
+    await qtReady(c);
     await deleteRowById(c.sheet, S[c.gidProp], qtCol(c), id);
   }
   S[c.key] = S[c.key].filter(e => e.id !== id);
@@ -2761,7 +2789,7 @@ async function qtUpdate(c, e) {
     qtSetQueue(c, q.map(x => x.id === e.id ? e : x));
     qtFlush(c);
   } else {
-    if (S[c.gidProp] == null) await qtEnsure(c);
+    await qtReady(c);
     if (!await updateRowById(c.sheet, qtCol(c), e.id, c.row(e))) throw new Error('voce non trovata nel foglio (eliminata da un altro dispositivo?)');
   }
   S[c.key] = S[c.key].map(x => x.id === e.id ? e : x).sort((a,b) => a.ts - b.ts);
@@ -3286,13 +3314,60 @@ function noteTyping() { return ['n-text'].some(id => document.getElementById(id)
 function fmtNoteTs(ts) {
   return new Date(ts).toLocaleDateString('it-IT', { day:'numeric', month:'short', year:'numeric' }) + ' · ' + localTime(ts).slice(0,5);
 }
-function setNoteTab(t) { S.noteTab = t; renderNotes(); }
+function setNoteTab(t) { S.noteTab = t; S.noteReorder = false; renderNotes(); }
+
+// Note da condividere nell'ordine scelto: prima quelle con un ordine (più alto in alto), poi le altre dalla più recente
+function openNotes() {
+  return S.notes.filter(n => !n.evasa).sort((a, b) => (b.ord ?? 0) - (a.ord ?? 0) || b.ts - a.ts);
+}
+function toggleNoteReorder() { S.noteReorder = !S.noteReorder; renderNotes(); }
+
+// Sposta una nota su/giù: rinumera le note aperte (n…1) e salva solo quelle cambiate.
+// L'elenco si aggiorna subito; il salvataggio sul foglio avviene in sequenza in background.
+let noteOrdChain = Promise.resolve();
+function moveNote(id, dir) {
+  if (noteBusy()) return;
+  const list = openNotes(), i = list.findIndex(n => n.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  const changed = [];
+  list.forEach((n, k) => {
+    const ord = list.length - k;
+    if (n.ord !== ord) { n.ord = ord; changed.push({ id:n.id, ord }); }
+  });
+  renderNotes();
+  const sid = S.sheetId;
+  noteOrdChain = noteOrdChain.then(() => saveNoteOrder(changed, sid)).catch(async err => {
+    toast('Ordine non salvato: ' + err.message, 'err');
+    if (S.sheetId !== sid) return;
+    await qtLoad(QT.note);
+    if (S.screen === 'notes') renderNotes();
+  });
+}
+// Scrive la colonna Ordine: nella coda locale per le note non ancora inviate, sul foglio (una sola richiesta) per le altre
+async function saveNoteOrder(changed, sid) {
+  if (!changed.length || S.sheetId !== sid) return;
+  const c = QT.note, q = qtQueue(c, sid), inQ = new Set(q.map(e => e.id));
+  if (q.length) qtSetQueue(c, q.map(e => { const x = changed.find(o => o.id === e.id); return x ? { ...e, ord:x.ord } : e; }), sid);
+  const onSheet = changed.filter(o => !inQ.has(o.id));
+  if (!onSheet.length) return;
+  await qtReady(c);
+  const base = `https://sheets.googleapis.com/v4/spreadsheets/${sid}`, idCol = qtCol(c);
+  const r = await gFetch(`${base}/values/${c.sheet}!${idCol}:${idCol}`);
+  const rowOf = {};
+  (r.values || []).forEach((x, i) => { if (i > 0 && x[0]) rowOf[x[0]] = i + 1; });
+  const ordCol = String.fromCharCode(64 + c.headers.indexOf('Ordine') + 1);
+  const data = onSheet.filter(o => rowOf[o.id]).map(o => ({ range:`${c.sheet}!${ordCol}${rowOf[o.id]}`, values:[[o.ord]] }));
+  if (!data.length) return;
+  await gFetch(`${base}/values:batchUpdate`, { method:'POST', body: JSON.stringify({ valueInputOption:'RAW', data }) });
+}
 
 function addNote() {
   const el = document.getElementById('n-text'), testo = (el?.value || '').trim();
   if (!testo) { toast('Scrivi il testo della nota', 'err'); el?.focus(); return; }
   if (testo.length > 2000) { toast('Nota troppo lunga (max 2000 caratteri)', 'err'); return; }
-  qtAdd(QT.note, { id:newRowId(), ts:Date.now(), testo, evasa:'' });
+  const top = S.notes.reduce((m, n) => Math.max(m, n.ord ?? 0), 0);
+  qtAdd(QT.note, { id:newRowId(), ts:Date.now(), testo, evasa:'', ord: top ? top + 1 : null });   // in cima all'elenco
   toast('📝 Nota salvata', 'ok');
   S.noteTab = 'open';
   renderNotes();
@@ -3301,13 +3376,24 @@ function addNote() {
 function renderNotes() {
   destroyCharts();
   const age = babyAge();
-  const open = S.notes.filter(n => !n.evasa), done = S.notes.filter(n => n.evasa);
+  const open = openNotes(), done = S.notes.filter(n => n.evasa);
   const tab = S.noteTab === 'done' ? 'done' : 'open';
+  const reorder = tab === 'open' && S.noteReorder && open.length > 1;
   const list = tab === 'open'
-    ? [...open].reverse()                                                          // più recenti in alto
+    ? open                                                                         // nell'ordine scelto
     : [...done].sort((a, b) => b.evasa.localeCompare(a.evasa) || b.ts - a.ts);   // evase più di recente in alto
 
-  const items = list.map(n => `
+  const items = list.map((n, i) => reorder ? `
+    <div class="note-item reorder">
+      <div style="flex:1;min-width:0">
+        <div class="note-head">🗓 Scritta il ${fmtNoteTs(n.ts)}</div>
+        <div class="note-text">${esc(n.testo)}</div>
+      </div>
+      <div class="note-move">
+        <button onclick="moveNote('${esc(n.id)}',-1)" ${i === 0 ? 'disabled' : ''} aria-label="Sposta su">▲</button>
+        <button onclick="moveNote('${esc(n.id)}',1)" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Sposta giù">▼</button>
+      </div>
+    </div>` : `
     <div class="note-item ${n.evasa ? 'done' : ''}">
       <div class="note-head">🗓 Scritta il ${fmtNoteTs(n.ts)}</div>
       <div class="note-text">${esc(n.testo)}</div>
@@ -3344,7 +3430,11 @@ function renderNotes() {
       <button class="${tab === 'open' ? 'on' : ''}" onclick="setNoteTab('open')">Da condividere (${open.length})</button>
       <button class="${tab === 'done' ? 'on' : ''}" onclick="setNoteTab('done')">Evase (${done.length})</button>
     </div>
-    ${tab === 'open' && open.length ? `<button class="btn btn-ghost note-share" onclick="shareNotes()">📤 Condividi le note da evadere</button>` : ''}
+    ${tab === 'open' && open.length ? `<div class="note-tools">
+      ${reorder ? '' : `<button class="btn btn-ghost note-share" onclick="shareNotes()">📤 Condividi</button>`}
+      ${open.length > 1 ? `<button class="btn btn-ghost note-share ${reorder ? 'on' : ''}" onclick="toggleNoteReorder()">${reorder ? '✓ Fatto' : '↕️ Riordina'}</button>` : ''}
+    </div>
+    ${reorder ? `<div class="em-hint" style="font-size:12px;color:var(--muted);text-align:center;margin-bottom:10px">Usa ▲▼ per avvicinare le note sullo stesso argomento</div>` : ''}` : ''}
     ${items || empty}
     <div class="alert info" style="margin-top:10px">
       📊 Annota qui dubbi e osservazioni da riferire a ostetrica o pediatra; evadile quando ne hai parlato. Sono salvate nel foglio <b>Note</b> del tuo Google Sheets, con la data in cui le hai scritte e quella in cui le hai evase.
@@ -3356,7 +3446,7 @@ function renderNotes() {
 
 // Testo delle note aperte, da inviare (WhatsApp, email…) o leggere durante la visita
 async function shareNotes() {
-  const open = S.notes.filter(n => !n.evasa);
+  const open = openNotes();
   if (!open.length) return;
   const text = `Note per ${babyName() || (babyGirl() ? 'la bimba' : 'il bimbo')}\n\n` + open.map(n =>
     `• ${fmtNoteTs(n.ts)}\n${n.testo}`).join('\n\n');
