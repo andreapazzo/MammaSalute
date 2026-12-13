@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v13'; // v13: pausa timer poppata e modifica poppate (dopo v12: popup per ricollegarsi a Google)
+const CACHE_NAME = 'mammasalute-v14'; // v14: note per ostetrica/pediatra nella sezione bimbo (dopo v13: pausa timer poppata e modifica poppate)
 const STATIC_ASSETS = [
   './',
   'index.html',

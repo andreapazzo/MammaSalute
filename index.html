@@ -409,6 +409,24 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 .link-btn { background:none; border:none; color:var(--mauve-dk); font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; padding:4px; }
 .med-cfg { display:flex; align-items:center; gap:6px; padding:8px 0; border-bottom:1px solid var(--border); font-size:14px; font-weight:600; }
 .med-cfg:last-child { border-bottom:none; }
+
+/* ── Note per ostetrica / pediatra ─────────────────────────── */
+.note-chips { display:flex; gap:6px; flex-wrap:wrap; }
+.note-chip { flex:1; min-width:0; white-space:nowrap; border:1.5px solid var(--border); background:var(--input); color:var(--ink); border-radius:12px; padding:9px 6px; font-size:13px; font-weight:700; cursor:pointer; font-family:inherit; }
+.note-chip.sel { background:var(--mauve-dk); border-color:var(--mauve-dk); color:#fff; }
+.note-tabs { display:flex; background:var(--input); border-radius:14px; padding:4px; margin-bottom:12px; }
+.note-tabs button { flex:1; border:none; background:none; border-radius:11px; padding:9px 4px; font-size:13px; font-weight:700; color:var(--muted); cursor:pointer; font-family:inherit; }
+.note-tabs button.on { background:var(--card); color:var(--mauve-dk); box-shadow:0 1px 4px #00000014; }
+.note-share { margin:0 0 12px; border:1.5px dashed var(--border); color:var(--mauve-dk); }
+.note-item { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:12px 14px 6px; margin-bottom:10px; }
+.note-item.done { background:#F3F8F4; border-color:#CFE3D3; }
+.note-head { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:11px; color:var(--muted); font-weight:600; margin-bottom:6px; }
+.note-for { color:var(--mauve-dk); font-weight:700; }
+.note-text { font-size:14px; color:var(--ink); line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+.note-ev { font-size:12px; color:#3F7A4C; font-weight:700; margin-top:8px; }
+.note-actions { display:flex; align-items:center; gap:4px; margin-top:6px; }
+.note-act { background:var(--input); border:1px solid var(--border); border-radius:10px; padding:6px 12px; font-size:13px; font-weight:700; color:var(--muted); cursor:pointer; font-family:inherit; }
+.note-act.main { background:var(--mauve-dk); border-color:var(--mauve-dk); color:#fff; }
 .med-cfg button { background:var(--input); border:1px solid var(--border); border-radius:9px; width:30px; height:30px; cursor:pointer; font-size:13px; color:var(--muted); }
 .day-hdr { font-size:12px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; margin:14px 0 8px; }
 </style>
@@ -509,6 +527,9 @@ const S = {
   feedLink: null,     // 'min'|'end': quale tra durata e ora fine ha scritto l'utente (l'altro è calcolato)
   meds: [],           // [{id,ts,med,note}] — medicine date al bimbo, ordinate per ts
   medGid: null,       // sheetId (gid) del foglio "Medicine"
+  notes: [],          // [{id,ts,per,testo,evasa,con}] — note per ostetrica/pediatra (evasa = data ISO in cui è stata condivisa)
+  noteGid: null,      // sheetId (gid) del foglio "Note"
+  noteTab: 'open',    // 'open' (da condividere) | 'done' (evase)
   prefs: {},          // preferenze del foglio attivo (scheda "Impostazioni"): baby_on, baby_name, baby_sex, baby_birth, meds
 };
 
@@ -532,7 +553,7 @@ function rememberSheet(id, title, trash) {
 }
 function sheetTitle(id = S.sheetId) { return sheetList().find(x => x.id === id)?.title || FILE_NAME; }
 
-const QUEUE_KEYS = ['ms_contr_queue', 'ms_diap_queue', 'ms_feed_queue', 'ms_med_queue'];
+const QUEUE_KEYS = ['ms_contr_queue', 'ms_diap_queue', 'ms_feed_queue', 'ms_med_queue', 'ms_note_queue'];
 function pendingCount(sid) {
   return QUEUE_KEYS.reduce((n, k) => { try { return n + (JSON.parse(LS.get(sk(k, sid)) || '[]').length || 0); } catch(e) { return n; } }, 0);
 }
@@ -566,7 +587,7 @@ let pesoChart = null, presChart = null, circChart = null, babyChart = null;
 // La sezione bimbo si attiva da Impostazioni (preferenza del dispositivo, in localStorage).
 const NAV = {
   mamma: [['home','🏠','Home'], ['charts','📈','Grafici'], ['contractions','⏱️','Contrazioni'], ['history','📋','Storico']],
-  bimbo: [['feeds','🍼','Poppate'], ['diapers','🧷','Pannolini'], ['meds','💊','Medicine'], ['growth','📏','Crescita']],
+  bimbo: [['feeds','🍼','Poppate'], ['diapers','🧷','Pannolini'], ['meds','💊','Medicine'], ['growth','📏','Crescita'], ['notes','📝','Note']],
 };
 const BABY_SCREENS = NAV.bimbo.map(n => n[0]);
 const BABY_HOME = BABY_SCREENS[0];
@@ -641,7 +662,7 @@ async function reloadData(auto = false) {
     setMode(S.mode);   // tema/nav possono cambiare con le preferenze (sezione bimbo, sesso)
     // Ridisegna la schermata, ma non cancellare quanto si sta scrivendo in un form
     const typing = S.screen === 'add' || document.activeElement?.matches('input,textarea,select') ||
-      document.getElementById('edit-modal').classList.contains('show') ||
+      document.getElementById('edit-modal').classList.contains('show') || noteTyping() ||
       ['f-min','f-ml','f-time','f-end','f-note','d-time','d-note'].some(id => document.getElementById(id)?.value);
     const ok = ['home','charts','history','settings','contractions', ...(babyOn() ? BABY_SCREENS : [])];
     if (!typing) {
@@ -832,13 +853,13 @@ function startAuth() {
 // Svuota i dati del foglio in memoria (cambio foglio / logout)
 function resetSheetData() {
   Object.assign(S, { data:[], contr:[], contrGid:null, diap:[], diapGid:null, growth:[], growthGid:null,
-                     feeds:[], feedGid:null, meds:[], medGid:null, form: freshForm() });
+                     feeds:[], feedGid:null, meds:[], medGid:null, notes:[], noteGid:null, form: freshForm() });
 }
 
 // Dimentica account, elenco fogli e preferenze in cache (le code non inviate restano sul telefono)
 function clearAccountState() {
   sheetList().forEach(x => LS.del(sk('ms_prefs', x.id), sk('ms_prefs_dirty', x.id)));
-  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid','ms_sheets','ms_cgid','ms_dgid','ms_ggid','ms_fgid','ms_mgid','ms_pgid','ms_rgid');
+  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid','ms_sheets','ms_cgid','ms_dgid','ms_ggid','ms_fgid','ms_mgid','ms_ngid','ms_pgid','ms_rgid');
   Object.assign(S, { token:null, user:null, sheetId:null, prefs:{}, prefsSid:null });
   resetSheetData();
   setMode(S.mode);   // senza preferenze la sezione bimbo è spenta
@@ -1236,7 +1257,7 @@ function go(screen) {
   if (!['add'].includes(screen)) { showNav(true); setNavActive(screen); }
   else showNav(false);
   const render = { home:renderHome, add:renderAdd, charts:renderCharts, contractions:renderContractions, history:renderHistory,
-                   diapers:renderDiapers, growth:renderGrowth, feeds:renderFeeds, meds:renderMeds, settings:renderSettings };
+                   diapers:renderDiapers, growth:renderGrowth, feeds:renderFeeds, meds:renderMeds, notes:renderNotes, settings:renderSettings };
   (render[screen] || renderHome)();
   document.getElementById('content').scrollTop = 0;
 }
@@ -2187,8 +2208,9 @@ async function loadBaby() {
     console.warn('Foglio crescita non disponibile:', e.message);
     if (!isAuthErr(e)) { LS.del('ms_ggid'); S.growthGid = null; }
   }
-  await qtLoad(QT.feed);   // Poppate e Medicine: gestiscono da sé gli errori
+  await qtLoad(QT.feed);   // Poppate, Medicine e Note: gestiscono da sé gli errori
   await qtLoad(QT.med);
+  await qtLoad(QT.note);
 }
 
 // ── PANNOLINI: dati ─────────────────────────────────────────────
@@ -2613,6 +2635,20 @@ const FEED = {
   bib: { label:'Biberon',       short:'Biberon',  ico:'🍼' },
 };
 const DEFAULT_MEDS = ['Fermenti lattici', 'Vitamina D', 'Vitamina K'];
+const NOTE_SHEET   = 'Note';
+const NOTE_HEADERS = ['Data','Ora','Per','Nota','Evasa il','Condivisa con','ID'];
+const NOTE_PRO = {   // professionista a cui è destinata / con cui è stata condivisa la nota ('' = chiunque)
+  ost: { label:'Ostetrica', ico:'👩‍⚕️' },
+  ped: { label:'Pediatra',  ico:'🩺' },
+};
+function parsePro(s) { s = String(s || '').toLowerCase(); return s.startsWith('ost') ? 'ost' : s.startsWith('ped') ? 'ped' : ''; }
+// "2026-12-03" oppure "3/12/2026" (riga modificata a mano) → ISO; altro → ''
+function parseIsoDate(v) {
+  v = String(v || '').trim();
+  const m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return `${m[3]}-${pad2(m[2])}-${pad2(m[1])}`;
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+}
 
 function parseFeed(s) {
   s = String(s || '').toLowerCase();
@@ -2647,15 +2683,23 @@ function setMedList(l) { setPref('meds', l.join('\n')); }
 const QT = {
   feed: {
     sheet:FEED_SHEET, headers:FEED_HEADERS, gidKey:'ms_fgid', qKey:'ms_feed_queue',
-    key:'feeds', gidProp:'feedGid', syncId:'feed-sync', noun:['poppata','poppate'], flushing:false,
+    name:'feed', key:'feeds', gidProp:'feedGid', syncId:'feed-sync', noun:['poppata','poppate'], flushing:false,
     row:   f => [localDate(f.ts), localTime(f.ts).slice(0,5), FEED[f.tipo].label, f.min ?? '', f.ml ?? '', f.note || '', f.id],
     parse: x => ({ id:x[6], ts:tsFrom(x[0], x[1]), tipo:parseFeed(x[2]), min:optNum(x[3]), ml:optNum(x[4]), note:x[5] || '' }),
   },
   med: {
     sheet:MED_SHEET, headers:MED_HEADERS, gidKey:'ms_mgid', qKey:'ms_med_queue',
-    key:'meds', gidProp:'medGid', syncId:'med-sync', noun:['somministrazione','somministrazioni'], flushing:false,
+    name:'med', key:'meds', gidProp:'medGid', syncId:'med-sync', noun:['somministrazione','somministrazioni'], flushing:false,
     row:   m => [localDate(m.ts), localTime(m.ts).slice(0,5), m.med, m.note || '', m.id],
     parse: x => ({ id:x[4], ts:tsFrom(x[0], x[1]), med:x[2] || '', note:x[3] || '' }),
+  },
+  note: {
+    sheet:NOTE_SHEET, headers:NOTE_HEADERS, gidKey:'ms_ngid', qKey:'ms_note_queue',
+    name:'note', key:'notes', gidProp:'noteGid', syncId:'note-sync', noun:['nota','note'], flushing:false,
+    row:   n => [localDate(n.ts), localTime(n.ts).slice(0,5), NOTE_PRO[n.per]?.label || '', n.testo || '',
+                 n.evasa || '', n.evasa ? (NOTE_PRO[n.con]?.label || '') : '', n.id],
+    parse: x => ({ id:x[6], ts:tsFrom(x[0], x[1]), per:parsePro(x[2]), testo:x[3] || '',
+                   evasa:parseIsoDate(x[4]), con:parsePro(x[5]) }),
   },
 };
 function qtCol(c)   { return String.fromCharCode(64 + c.headers.length); }   // ultima colonna = ID
@@ -2700,7 +2744,7 @@ async function qtFlush(c) {
     qtUpdateSync(c);
   }
 }
-function flushBabyQueues() { return Promise.allSettled([flushDiapQueue(), qtFlush(QT.feed), qtFlush(QT.med)]); }
+function flushBabyQueues() { return Promise.allSettled([flushDiapQueue(), qtFlush(QT.feed), qtFlush(QT.med), qtFlush(QT.note)]); }
 
 function qtAdd(c, e) {
   try { navigator.vibrate?.(40); } catch(err) {}
@@ -2750,7 +2794,7 @@ function qtUpdateSync(c) {
   if (!n) { el.innerHTML = '✓ Tutto salvato su Google Sheets'; return; }
   if (c.flushing) { el.innerHTML = `⏳ Salvataggio di ${n} ${noun}…`; return; }
   el.innerHTML = tokenValid()
-    ? `⏳ ${n} ${noun} in attesa di salvataggio <button onclick="qtFlush(QT.${c === QT.feed ? 'feed' : 'med'})">Riprova</button>`
+    ? `⏳ ${n} ${noun} in attesa di salvataggio <button onclick="qtFlush(QT.${c.name})">Riprova</button>`
     : `⏳ ${n} ${noun} sul telefono, sessione scaduta <button onclick="signIn()">Riconnetti</button>`;
 }
 
@@ -3246,6 +3290,200 @@ function askDeleteMed(id) {
   qtAskDelete(QT.med, id, m => `${m.med}`, () => { if (S.screen === 'meds') renderMeds(); });
 }
 
+// ── NOTE per ostetrica / pediatra ───────────────────────────────
+// Ogni nota ha la data in cui è stata scritta; una volta condivisa con il professionista
+// si "evade" (data + con chi), e può essere riaperta. Stessa coda offline di Poppate/Medicine.
+function noteTyping() { return ['n-text'].some(id => document.getElementById(id)?.value.trim()); }
+function fmtNoteTs(ts) {
+  return new Date(ts).toLocaleDateString('it-IT', { day:'numeric', month:'short', year:'numeric' }) + ' · ' + localTime(ts).slice(0,5);
+}
+function proChips(idp, sel, withAny, fn) {
+  const opts = [...(withAny ? [['', '👥', 'Entrambi']] : []), ...Object.entries(NOTE_PRO).map(([k, p]) => [k, p.ico, p.label])];
+  return `<div class="note-chips" id="${idp}">${opts.map(([k, ico, lbl]) =>
+    `<button type="button" class="note-chip ${sel === k ? 'sel' : ''}" data-k="${k}" onclick="${fn}('${k}')">${ico} ${lbl}</button>`).join('')}</div>`;
+}
+function selChip(idp, k) { document.querySelectorAll(`#${idp} .note-chip`).forEach(b => b.classList.toggle('sel', b.dataset.k === k)); }
+function noteFor(n) { return n.per ? `${NOTE_PRO[n.per].ico} Per ${NOTE_PRO[n.per].label.toLowerCase()}` : '👥 Per ostetrica e pediatra'; }
+
+function setNoteFor(k) { S.noteFor = k; selChip('n-for', k); }
+function setNoteTab(t) { S.noteTab = t; renderNotes(); }
+
+function addNote() {
+  const el = document.getElementById('n-text'), testo = (el?.value || '').trim();
+  if (!testo) { toast('Scrivi il testo della nota', 'err'); el?.focus(); return; }
+  if (testo.length > 2000) { toast('Nota troppo lunga (max 2000 caratteri)', 'err'); return; }
+  qtAdd(QT.note, { id:newRowId(), ts:Date.now(), per:S.noteFor || '', testo, evasa:'', con:'' });
+  toast('📝 Nota salvata', 'ok');
+  S.noteTab = 'open';
+  renderNotes();
+}
+
+function renderNotes() {
+  destroyCharts();
+  const age = babyAge();
+  const open = S.notes.filter(n => !n.evasa), done = S.notes.filter(n => n.evasa);
+  const tab = S.noteTab === 'done' ? 'done' : 'open';
+  const list = tab === 'open'
+    ? [...open].reverse()                                                          // più recenti in alto
+    : [...done].sort((a, b) => b.evasa.localeCompare(a.evasa) || b.ts - a.ts);   // evase più di recente in alto
+  if (S.noteFor == null) S.noteFor = '';
+
+  const items = list.map(n => `
+    <div class="note-item ${n.evasa ? 'done' : ''}">
+      <div class="note-head">
+        <span class="note-date">🗓 ${fmtNoteTs(n.ts)}</span>
+        <span class="note-for">${noteFor(n)}</span>
+      </div>
+      <div class="note-text">${esc(n.testo)}</div>
+      ${n.evasa ? `<div class="note-ev">✅ Condivisa${n.con ? ` con ${NOTE_PRO[n.con].label.toLowerCase()}` : ''} il ${fmtDate(n.evasa)}</div>` : ''}
+      <div class="note-actions">
+        ${n.evasa
+          ? `<button class="note-act" onclick="reopenNote('${esc(n.id)}')">↩︎ Riapri</button>`
+          : `<button class="note-act main" onclick="evadeNote('${esc(n.id)}')">✓ Evadi</button>`}
+        <button class="edit-btn" onclick="editNote('${esc(n.id)}')" aria-label="Modifica">✏️</button>
+        <button class="del-btn" onclick="askDeleteNote('${esc(n.id)}')" aria-label="Elimina">🗑</button>
+      </div>
+    </div>`).join('');
+
+  const empty = tab === 'open'
+    ? `<div class="empty" style="padding:20px"><div class="ei">📝</div><p>Nessuna nota da condividere.<br>Scrivi qui dubbi e osservazioni da riferire alla prossima visita.</p></div>`
+    : `<div class="empty" style="padding:20px"><div class="ei">✅</div><p>Nessuna nota evasa.</p></div>`;
+
+  html('content', `
+    <div class="hero">
+      <div class="hero-sub">${babyLabel()}${age ? ' · ' + age : ''}</div>
+      <div class="hero-week">Note per ostetrica e pediatra</div>
+      <p style="color:rgba(255,255,255,.85);font-size:13px">${open.length
+        ? `${open.length} ${open.length === 1 ? 'nota' : 'note'} da condividere` : 'Nessuna nota in sospeso'}</p>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <label class="f-label">Nuova nota per</label>
+      ${proChips('n-for', S.noteFor, true, 'setNoteFor')}
+      <textarea class="f-input" id="n-text" rows="3" maxlength="2000" placeholder="es. Chiedere se è normale che rigurgiti dopo ogni poppata…" style="resize:vertical;margin:10px 0"></textarea>
+      <button class="btn btn-primary" onclick="addNote()">＋ Aggiungi nota</button>
+    </div>
+    <div class="contr-sync" id="note-sync"></div>
+
+    <div class="note-tabs">
+      <button class="${tab === 'open' ? 'on' : ''}" onclick="setNoteTab('open')">Da condividere (${open.length})</button>
+      <button class="${tab === 'done' ? 'on' : ''}" onclick="setNoteTab('done')">Evase (${done.length})</button>
+    </div>
+    ${tab === 'open' && open.length ? `<button class="btn btn-ghost note-share" onclick="shareNotes()">📤 Condividi le note da evadere</button>` : ''}
+    ${items || empty}
+    <div class="alert info" style="margin-top:10px">
+      📊 Le note sono salvate nel foglio <b>Note</b> del tuo Google Sheets, con la data in cui le hai scritte e quella in cui le hai evase.
+    </div>
+    <div style="height:10px"></div>`);
+
+  qtUpdateSync(QT.note);
+}
+
+// Testo delle note aperte, da inviare (WhatsApp, email…) o leggere durante la visita
+async function shareNotes() {
+  const open = S.notes.filter(n => !n.evasa);
+  if (!open.length) return;
+  const text = `Note per ${babyName() || (babyGirl() ? 'la bimba' : 'il bimbo')}\n\n` + open.map(n =>
+    `• ${fmtNoteTs(n.ts)}${n.per ? ` (per ${NOTE_PRO[n.per].label.toLowerCase()})` : ''}\n${n.testo}`).join('\n\n');
+  try {
+    if (navigator.share) { await navigator.share({ title:'Note', text }); return; }
+  } catch(e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); toast('Note copiate negli appunti', 'ok'); }
+  catch(e) { toast('Condivisione non disponibile su questo dispositivo', 'err'); }
+}
+
+function noteBusy() {
+  if (QT.note.flushing) { toast('Sincronizzazione in corso, riprova tra un attimo'); return true; }
+  return false;
+}
+async function saveNote(n, okMsg, btn) {
+  if (btn) { btn.disabled = true; btn.dataset.lbl = btn.textContent; btn.textContent = 'Salvataggio…'; }
+  try {
+    await qtUpdate(QT.note, n);
+    closeEditModal();
+    toast(okMsg, 'ok');
+    if (S.screen === 'notes') renderNotes();
+  } catch(err) {
+    toast('Errore: ' + err.message, 'err');
+    if (btn) { btn.disabled = false; btn.textContent = btn.dataset.lbl; }
+  }
+}
+
+// ── Modifica ──
+let editNoteId = null, editNoteFor = '';
+function editNote(id) {
+  if (noteBusy()) return;
+  const n = S.notes.find(x => x.id === id);
+  if (!n) return;
+  editNoteId = id; editNoteFor = n.per;
+  document.getElementById('em-card').innerHTML = `
+    <div class="em-title">✏️ Modifica nota</div>
+    <div class="em-hint">Scritta il ${fmtNoteTs(n.ts)}</div>
+    <label class="f-label">Per</label>
+    ${proChips('ne-for', n.per, true, 'setEditNoteFor')}
+    <label class="f-label" style="margin-top:12px">Nota</label>
+    <textarea class="f-input" id="ne-text" rows="5" maxlength="2000" style="resize:vertical;margin-bottom:12px">${esc(n.testo)}</textarea>
+    <button class="btn btn-primary" id="ne-save" onclick="saveEditNote()">Salva modifiche</button>
+    <button class="btn btn-ghost" onclick="closeEditModal()">Annulla</button>`;
+  document.getElementById('edit-modal').classList.add('show');
+}
+function setEditNoteFor(k) { editNoteFor = k; selChip('ne-for', k); }
+function saveEditNote() {
+  const old = S.notes.find(x => x.id === editNoteId);
+  if (!old) { closeEditModal(); return; }
+  if (noteBusy()) return;
+  const testo = document.getElementById('ne-text').value.trim();
+  if (!testo) { toast('La nota non può essere vuota', 'err'); return; }
+  saveNote({ ...old, testo, per:editNoteFor }, 'Nota aggiornata', document.getElementById('ne-save'));
+}
+
+// ── Evasione: con chi è stata condivisa e quando ──
+let evadeNoteCon = '';
+function evadeNote(id) {
+  if (noteBusy()) return;
+  const n = S.notes.find(x => x.id === id);
+  if (!n) return;
+  editNoteId = id; evadeNoteCon = n.per || 'ped';
+  document.getElementById('em-card').innerHTML = `
+    <div class="em-title">✓ Evadi nota</div>
+    <div class="note-text" style="margin-bottom:14px;max-height:30vh;overflow-y:auto">${esc(n.testo)}</div>
+    <label class="f-label">Condivisa con</label>
+    ${proChips('nv-con', evadeNoteCon, false, 'setEvadeCon')}
+    <label class="f-label" style="margin-top:12px">Il giorno</label>
+    <input type="date" class="f-input" id="nv-date" value="${localDate(Date.now())}" min="${localDate(n.ts)}" max="${localDate(Date.now())}" style="margin-bottom:12px">
+    <button class="btn btn-primary" id="nv-save" onclick="saveEvadeNote()">Segna come evasa</button>
+    <button class="btn btn-ghost" onclick="closeEditModal()">Annulla</button>`;
+  document.getElementById('edit-modal').classList.add('show');
+}
+function setEvadeCon(k) { evadeNoteCon = k; selChip('nv-con', k); }
+function saveEvadeNote() {
+  const old = S.notes.find(x => x.id === editNoteId);
+  if (!old) { closeEditModal(); return; }
+  if (noteBusy()) return;
+  const d = document.getElementById('nv-date').value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { toast('Indica il giorno', 'err'); return; }
+  if (d > localDate(Date.now())) { toast('Il giorno è nel futuro', 'err'); return; }
+  if (d < localDate(old.ts)) { toast('Il giorno è prima di quando hai scritto la nota', 'err'); return; }
+  saveNote({ ...old, evasa:d, con:evadeNoteCon }, `✅ Nota evasa (${NOTE_PRO[evadeNoteCon].label.toLowerCase()})`, document.getElementById('nv-save'));
+}
+function reopenNote(id) {
+  if (noteBusy()) return;
+  const n = S.notes.find(x => x.id === id);
+  if (!n || !confirm('Riaprire la nota? Tornerà tra quelle da condividere.')) return;
+  saveNote({ ...n, evasa:'', con:'' }, 'Nota riaperta');
+}
+
+function askDeleteNote(id) {
+  if (noteBusy()) return;
+  const n = S.notes.find(x => x.id === id);
+  if (!n) return;
+  const preview = n.testo.length > 60 ? n.testo.slice(0, 60) + '…' : n.testo;
+  if (!confirm(`Eliminare la nota del ${fmtNoteTs(n.ts)}?\n\n"${preview}"`)) return;
+  qtDelete(QT.note, id)
+    .then(() => { toast('Nota eliminata', 'ok'); if (S.screen === 'notes') renderNotes(); })
+    .catch(err => toast('Errore: ' + err.message, 'err'));
+}
+
 // Configurazione medicine (dalle Impostazioni)
 function addMedConfig() {
   const inp = document.getElementById('med-new');
@@ -3406,7 +3644,7 @@ function parseSheetId(v) {
 function switchBlocked() {
   if (contrActive()) return 'C’è una contrazione in corso: fermala prima di cambiare foglio';
   if (feedActive()) return 'C’è una poppata in corso: fermala prima di cambiare foglio';
-  if (contrFlushing || diapFlushing || QT.feed.flushing || QT.med.flushing || prefsPushing)
+  if (contrFlushing || diapFlushing || QT.feed.flushing || QT.med.flushing || QT.note.flushing || prefsPushing)
     return 'Sincronizzazione in corso, riprova tra un attimo';
   if (!tokenValid()) return 'Sessione scaduta: riconnettiti prima di cambiare foglio';
   return null;
@@ -3671,6 +3909,7 @@ document.addEventListener('visibilitychange', () => {
     const typing = ['f-min','f-ml','f-time','f-end','f-note','d-time','d-note'].some(id => document.getElementById(id)?.value);
     if (S.screen === 'diapers' && !typing) renderDiapers();
     else if (S.screen === 'meds') renderMeds();
+    else if (S.screen === 'notes' && !noteTyping()) renderNotes();
     else if (S.screen === 'feeds' && !typing) renderFeeds();
   }
   reloadData(true);   // dati inseriti nel frattempo da un altro dispositivo
