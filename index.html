@@ -916,13 +916,13 @@ function startAuth() {
 // Svuota i dati del foglio in memoria (cambio foglio / logout)
 function resetSheetData() {
   Object.assign(S, { data:[], contr:[], contrGid:null, diap:[], diapGid:null, growth:[], growthGid:null,
-                     feeds:[], feedGid:null, meds:[], medGid:null, notes:[], noteGid:null, form: freshForm() });
+                     feeds:[], feedGid:null, meds:[], medGid:null, notes:[], noteGid:null, aiSheet:{}, form: freshForm() });
 }
 
 // Dimentica account, elenco fogli e preferenze in cache (le code non inviate restano sul telefono)
 function clearAccountState() {
   sheetList().forEach(x => LS.del(sk('ms_prefs', x.id), sk('ms_prefs_dirty', x.id)));
-  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid','ms_sheets','ms_cgid','ms_dgid','ms_ggid','ms_fgid','ms_mgid','ms_ngid','ms_pgid','ms_rgid');
+  LS.del('ms_tok','ms_tok_exp','ms_usr','ms_sid','ms_sheets','ms_cgid','ms_dgid','ms_ggid','ms_fgid','ms_mgid','ms_ngid','ms_pgid','ms_rgid','ms_sgid');
   Object.assign(S, { token:null, user:null, sheetId:null, prefs:{}, prefsSid:null });
   resetSheetData();
   setMode(S.mode);   // senza preferenze la sezione bimbo è spenta
@@ -2375,6 +2375,7 @@ async function loadBaby() {
   await qtLoad(QT.feed);   // Poppate, Medicine e Note: gestiscono da sé gli errori
   await qtLoad(QT.med);
   await qtLoad(QT.note);
+  await loadAiSheet();     // sintesi Gemini condivise (scheda facoltativa)
 }
 
 // ── PANNOLINI: dati ─────────────────────────────────────────────
@@ -3301,32 +3302,72 @@ function feedAiPrompt(k, items) {
   const lines = items.filter(f => f.note).map(f => `- ${localTime(f.ts).slice(0,5)} · ${FEED[f.tipo].label}` +
     (f.min != null ? ` ${Math.round(f.min)} min` : '') + (f.pausa ? ` (+${Math.round(f.pausa)} min di pausa)` : '') +
     (f.ml != null ? ` ${Math.round(f.ml)} ml` : '') + (f.note ? ` · nota: "${f.note.replace(/\s+/g, ' ')}"` : '')).join('\n');
-  return `Aiuti due genitori a tenere traccia delle poppate ${g}${babyName() ? ` (${babyName()})` : ''}. ` +
+  const h = hashStr(`${localDate(k)}\n${lines}`);
+  return { h, prompt: `Aiuti due genitori a tenere traccia delle poppate ${g}${babyName() ? ` (${babyName()})` : ''}. ` +
     `Ecco le poppate del ${new Date(k).toLocaleDateString('it-IT', { weekday:'long', day:'numeric', month:'long' })} ` +
     `che hanno una nota scritta dai genitori:\n${lines}\n\n` +
     `Scrivi in italiano una sintesi della giornata basata soprattutto sulle note: al massimo 3 frasi brevi (massimo 60 parole). ` +
     `Raggruppa ciò che si ripete (es. rigurgiti, sonno, pianto, fame) e indica quando serve il momento della giornata ` +
     `(notte, mattina, pomeriggio, sera). Non contare le poppate e non ripetere minuti o ml (sono già mostrati altrove). ` +
-    `Non dare consigli medici né diagnosi. Solo testo semplice, senza elenchi, titoli o markdown.`;
+    `Non dare consigli medici né diagnosi. Solo testo semplice, senza elenchi, titoli o markdown.` };
 }
-// Blocco "Sintesi Gemini" del riepilogo: dalla cache, oppure il riassunto locale mentre la richiesta è in corso
+// ── Sintesi condivise nel foglio: scheda "Sintesi poppate", una riga per giorno ──
+// Chi ha la chiave Gemini scrive la sintesi nel foglio; tutti quelli che usano lo stesso file la leggono da lì
+// (anche senza chiave) e non la richiedono di nuovo. Hash = giorno + poppate con nota: se le note
+// cambiano, l'hash non corrisponde più e la sintesi viene rifatta (e la riga del giorno sovrascritta).
+const SUM_SHEET   = 'Sintesi';   // nome senza spazi: va negli intervalli A1 senza virgolette
+const SUM_HEADERS = ['Data','Sintesi','Aggiornata il','Hash','ID'];
+const aiPushed = new Set();
+async function loadAiSheet() {
+  try {
+    const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${SUM_SHEET}!A2:E1000`, { quiet401:true });
+    const m = {};
+    (r.values || []).forEach(x => { if (x[1] && x[3]) m[x[3]] = x[1]; });
+    S.aiSheet = m;
+  } catch(e) {
+    S.aiSheet = {};        // scheda non ancora creata (nessuno ha ancora usato Gemini) o non leggibile
+  }
+}
+async function saveAiToSheet(k, h, txt) {
+  const sid = S.sheetId;
+  if (!sid || !S.token || !tokenValid() || aiPushed.has(h)) return;
+  aiPushed.add(h);
+  try {
+    await ensureTab(SUM_SHEET, SUM_HEADERS, 'ms_sgid', BABY_COLOR);
+    if (S.sheetId !== sid) return;
+    const now = Date.now(), id = 's' + localDate(k);
+    const row = [localDate(k), txt, `${localDate(now)} ${localTime(now).slice(0,5)}`, h, id];
+    if (!await updateRowById(SUM_SHEET, 'E', id, row))
+      await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${SUM_SHEET}!A:E:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+        { method:'POST', quiet401:true, body: JSON.stringify({ values:[row] }) });
+    S.aiSheet[h] = txt;
+  } catch(e) {
+    console.warn('Sintesi non salvata nel foglio:', e.message);
+    aiPushed.delete(h);    // riprova al prossimo disegno della schermata
+    if (!isAuthErr(e)) LS.del('ms_sgid');
+  }
+}
+// Blocco "Sintesi" del riepilogo: dal foglio o dalla cache locale, altrimenti (con la chiave) la chiede a
+// Gemini mostrando intanto il riassunto locale. Senza chiave e senza sintesi nel foglio: niente.
 function feedAiBlock(k, items, localHtml) {
-  if (!geminiKey()) return '';
-  const prompt = feedAiPrompt(k, items), h = hashStr(prompt), cached = aiCache()[h];
+  const { prompt, h } = feedAiPrompt(k, items), local = aiCache()[h], cached = (S.aiSheet || {})[h] || local;
+  if (!cached && !geminiKey()) return '';
+  if (local && !(S.aiSheet || {})[h]) setTimeout(() => saveAiToSheet(k, h, local), 0);   // generata offline o prima di questa versione
   const details = `<details class="fs-det"><summary>Dettaglio note</summary>${localHtml}</details>`;
   if (cached) return `<div class="fs-notes" id="ai-${h}"><div style="font-weight:700;margin-bottom:2px">✨ Sintesi delle note</div>
       <div class="fs-ai">${esc(cached)}</div>${details}</div>`;
   const fail = aiFailed[h];
-  if (!fail || Date.now() - fail.at > 120000) setTimeout(() => requestFeedAi(h, prompt, localHtml), 0);
+  if (!fail || Date.now() - fail.at > 120000) setTimeout(() => requestFeedAi(k, h, prompt, localHtml), 0);
   return `<div class="fs-notes" id="ai-${h}"><div style="font-weight:700;margin-bottom:2px">📝 Dalle note</div>${localHtml}
       <div class="fs-ai-st">${fail ? `⚠️ Sintesi Gemini non disponibile: ${esc(fail.msg)}` : '✨ Sintesi Gemini in preparazione…'}</div></div>`;
 }
-async function requestFeedAi(h, prompt, localHtml) {
-  if (aiPending.has(h) || aiCache()[h]) return;
+async function requestFeedAi(k, h, prompt, localHtml) {
+  if (aiPending.has(h) || aiCache()[h] || (S.aiSheet || {})[h]) return;
   aiPending.add(h);
   try {
     const txt = await geminiGenerate(prompt);
     aiCachePut(h, txt);
+    saveAiToSheet(k, h, txt);
     delete aiFailed[h];
     const el = document.getElementById(`ai-${h}`);
     if (el) el.innerHTML = `<div style="font-weight:700;margin-bottom:2px">✨ Sintesi delle note</div><div class="fs-ai">${esc(txt)}</div>
@@ -4494,7 +4535,8 @@ function renderSettings() {
         le note con l'AI; senza chiave resta il riassunto automatico. Per crearla: apri
         <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>,
         accedi con il tuo account Google e tocca <b>Create API key</b>.<br>
-        La chiave resta <b>solo su questo telefono</b> (non nel foglio): va inserita su ogni dispositivo.
+        La chiave resta <b>solo su questo telefono</b> (non nel foglio). Le sintesi invece vengono salvate nella scheda
+        <b>Sintesi</b> del foglio: chi usa lo stesso file le vede anche senza chiave, senza richiederle di nuovo a Gemini.
         Nel piano gratuito Google può usare i testi inviati per migliorare i suoi servizi.
       </div>
       ${geminiKey() ? `

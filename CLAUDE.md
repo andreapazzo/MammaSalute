@@ -114,8 +114,13 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   into fragments, groups those matching `FEED_NOTE_THEMES` (regex → label, counted with times; `keep:true` also shows the written text,
   e.g. a temperature) and lists the rest once, de-duplicated, as "Altro". Optional AI summary: if the user saved a Google Gemini API key in
   Settings (`saveGeminiKey()`, validated by listing models; stored device-only in `ms_gemini_key`, never in the sheet; removed by
-  `removeGeminiKey()` and by `signOut()`), `feedAiBlock()` shows the cached summary (`ms_ai_sum`, keyed by `hashStr()` of the prompt
-  from `feedAiPrompt()`, which includes only the feeds with a note so a new request happens only when the day's notes change, last 40 kept) with the local summary under "Dettaglio note", or the local summary while `requestFeedAi()` calls
+  `removeGeminiKey()` and by `signOut()`), `feedAiBlock()` shows the summary from the sheet or the local cache (`ms_ai_sum`), keyed by
+  the hash `feedAiPrompt()` returns with the prompt (`hashStr()` of the day + the feeds with a note only, so a new request happens
+  only when the day's notes change and the hash is the same on every device). Summaries are shared through the sheet: tab `Sintesi`
+  (`SUM_HEADERS`: `Data, Sintesi, Aggiornata il, Hash, ID`, ID = `s<date>`, gid `ms_sgid`) is created on the first write by
+  `saveAiToSheet()` (one row per day, overwritten via `updateRowById` when the hash changes; locally cached summaries missing from the
+  sheet are pushed too) and read into `S.aiSheet` (hash → text) by `loadAiSheet()` at the end of `loadBaby()`; devices without a key
+  show sheet summaries and never call Gemini, last 40 kept) with the local summary under "Dettaglio note", or the local summary while `requestFeedAi()` calls
   `geminiGenerate()` and patches the card in place (no re-render); failures are shown in the card and retried after 2 min. Gemini calls
   use plain `fetch` with the `x-goog-api-key` header (not `gFetch`, no Google token); the model is the newest stable `gemini-X-flash-lite` (higher free-tier daily limit), else `gemini-X-flash`,
   from the models list (`geminiModel()`, cached 7 days in `ms_gemini_model`, refreshed on a 404). ✏️ on a feed opens `editFeed()` in the generic `#edit-modal` (`saveEditFeed()` → `qtUpdate`). Tab `Medicine` (`MED_HEADERS`: `Data, Ora, Medicina, Note,
