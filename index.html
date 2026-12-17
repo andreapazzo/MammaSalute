@@ -454,6 +454,11 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 .note-act { background:var(--input); border:1px solid var(--border); border-radius:10px; padding:6px 12px; font-size:13px; font-weight:700; color:var(--muted); cursor:pointer; font-family:inherit; }
 .note-act.main { background:var(--mauve-dk); border-color:var(--mauve-dk); color:#fff; }
 .med-cfg button { background:var(--input); border:1px solid var(--border); border-radius:9px; width:30px; height:30px; cursor:pointer; font-size:13px; color:var(--muted); }
+.feed-sum { background:var(--card); border:1px solid var(--border); border-left:4px solid var(--mauve); border-radius:12px; padding:10px 12px; margin-bottom:8px; }
+.fs-ttl { font-size:11px; font-weight:800; color:var(--mauve-dk); text-transform:uppercase; letter-spacing:.4px; margin-bottom:4px; }
+.fs-row { font-size:13px; color:var(--ink); line-height:1.55; }
+.fs-notes { margin-top:6px; padding-top:6px; border-top:1px dashed var(--border); font-size:12px; color:var(--muted); line-height:1.5; }
+.fs-notes span { display:block; overflow-wrap:anywhere; }
 .day-hdr { font-size:12px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; margin:14px 0 8px; }
 </style>
 <!--<script src="https://cdn.jsdelivr.net/npm/eruda"></script><script>eruda.init();</script>-->
@@ -3088,8 +3093,9 @@ function qtUpdateSync(c) {
     : `⏳ ${n} ${noun} solo sul telefono: ${n>1?'verranno inviate':'verrà inviata'} al foglio quando ti ricolleghi`;
 }
 
-// Lista degli ultimi `days` giorni raggruppata per giorno
-function dayGroupedList(list, days, nouns, itemHtml) {
+// Lista degli ultimi `days` giorni raggruppata per giorno.
+// `daySummary(k, items)` (facoltativo) aggiunge un riepilogo sotto l'intestazione del giorno k.
+function dayGroupedList(list, days, nouns, itemHtml, daySummary) {
   const d0 = new Date(dayStart(Date.now())); d0.setDate(d0.getDate() - (days - 1));
   const from = d0.getTime();
   const recent = list.filter(e => dayStart(e.ts) >= from).reverse();
@@ -3098,7 +3104,11 @@ function dayGroupedList(list, days, nouns, itemHtml) {
   let out = '', cur = null;
   for (const e of recent) {
     const k = dayStart(e.ts);
-    if (k !== cur) { cur = k; out += `<div class="day-hdr">${dayLabel(k)} · ${perDay[k]} ${perDay[k] === 1 ? nouns[0] : nouns[1]}</div>`; }
+    if (k !== cur) {
+      cur = k;
+      out += `<div class="day-hdr">${dayLabel(k)} · ${perDay[k]} ${perDay[k] === 1 ? nouns[0] : nouns[1]}</div>`;
+      if (daySummary) out += daySummary(k, list.filter(x => dayStart(x.ts) === k));
+    }
     out += itemHtml(e);
   }
   return out;
@@ -3109,6 +3119,36 @@ function feedDesc(f) {
   const extra = f.tipo === 'bib' ? (f.ml != null ? ` · ${Math.round(f.ml)} ml` : '')
                                  : (f.min != null ? ` · ${Math.round(f.min)} min (fino alle ${localTime(f.ts + f.min * 60000).slice(0,5)})` : '');
   return `${FEED[f.tipo].ico} ${FEED[f.tipo].label}${extra}`;
+}
+// "2 h 05 min" / "45 min"
+function fmtSpan(ms) {
+  const m = Math.max(0, Math.round(ms / 60000)), h = Math.floor(m / 60);
+  return h ? `${h} h ${pad2(m % 60)} min` : `${m} min`;
+}
+// Riepilogo di una giornata di poppate (items in ordine cronologico): quadro rapido su
+// giornata finita o in corso — conteggi, minuti al seno, ml, intervalli e note del giorno.
+function feedDaySummary(k, items) {
+  const now = Date.now(), today = k === dayStart(now);
+  const br = items.filter(isBreast), bib = items.filter(f => !isBreast(f));
+  const nSx = br.filter(f => f.tipo === 'sx').length, nDx = br.length - nSx;
+  const minTot = br.reduce((s, f) => s + (f.min || 0), 0);
+  const mlTot = bib.reduce((s, f) => s + (f.ml || 0), 0);
+  const gaps = [];
+  for (let i = 1; i < items.length; i++) gaps.push({ ms: items[i].ts - items[i-1].ts, from: items[i-1].ts, to: items[i].ts });
+  const avg = gaps.length ? gaps.reduce((s, g) => s + g.ms, 0) / gaps.length : 0;
+  const max = gaps.reduce((m, g) => (!m || g.ms > m.ms ? g : m), null);
+  const notes = items.filter(f => f.note);
+  const t = ms => localTime(ms).slice(0,5);
+  const rows = [];
+  if (br.length) rows.push(`🤱 <b>${br.length}</b> al seno (sx ${nSx} · dx ${nDx})${minTot ? ` · <b>${Math.round(minTot)}</b> min totali` : ''}`);
+  if (bib.length) rows.push(`🍼 <b>${bib.length}</b> biberon${mlTot ? ` · <b>${Math.round(mlTot)}</b> ml` : ''}`);
+  if (gaps.length) rows.push(`⏱ ogni ${fmtSpan(avg)} in media · pausa più lunga ${fmtSpan(max.ms)} (${t(max.from)}–${t(max.to)})`);
+  rows.push(`🕐 prima alle ${t(items[0].ts)} · ultima alle ${t(items[items.length-1].ts)}${today ? ` (${fmtAgo(now - items[items.length-1].ts)})` : ''}`);
+  return `<div class="feed-sum">
+      <div class="fs-ttl">${today ? 'Giornata in corso' : 'Riepilogo della giornata'}</div>
+      ${rows.map(r => `<div class="fs-row">${r}</div>`).join('')}
+      ${notes.length ? `<div class="fs-notes"><div style="font-weight:700;margin-bottom:2px">📝 Note del giorno</div>${notes.map(f => `<span><b>${t(f.ts)}</b> ${esc(f.note)}</span>`).join('')}</div>` : ''}
+    </div>`;
 }
 // Seno da proporre: l'opposto dell'ultimo usato
 function nextBreast() {
@@ -3280,7 +3320,7 @@ function renderFeeds() {
         </div>
         <button class="edit-btn" onclick="editFeed('${esc(f.id)}')" aria-label="Modifica">✏️</button>
         <button class="del-btn" onclick="askDeleteFeed('${esc(f.id)}')">🗑</button>
-      </div>`);
+      </div>`, feedDaySummary);
   if (!list) list = `<div class="empty" style="padding:20px"><div class="ei">🍼</div><p>Nessuna poppata negli ultimi giorni.</p></div>`;
 
   const btn = t => `<button class="feed-btn ${t} ${sel===t?'sel':''}" data-t="${t}" onclick="selectFeed('${t}')">

@@ -107,7 +107,7 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   via `parseFeed`; queue `ms_feed_queue`, gid `ms_fgid`). The breast timer state `ms_feed_active` is
   `{tipo, start, paused, pauseAt, note}`: `toggleFeedPause()` pauses/resumes, `feedElapsed()` excludes pauses from
   the recorded duration. While a feed is running the screen is kept on (Screen Wake Lock, on any screen:
-  `syncWakeLock()`, called by `go()`, `renderFeeds()` and on `visibilitychange`; the Contrazioni screen always keeps it). ✏️ on a feed opens `editFeed()` in the generic `#edit-modal` (`saveEditFeed()` → `qtUpdate`). Tab `Medicine` (`MED_HEADERS`: `Data, Ora, Medicina, Note,
+  `syncWakeLock()`, called by `go()`, `renderFeeds()` and on `visibilitychange`; the Contrazioni screen always keeps it). Under each day header of the list a summary card (`feedDaySummary()`, passed as the optional `daySummary` callback of `dayGroupedList()`) shows breast count/minutes, bottles/ml, average and longest gap, first/last feed and the day's notes ("Giornata in corso" for today). ✏️ on a feed opens `editFeed()` in the generic `#edit-modal` (`saveEditFeed()` → `qtUpdate`). Tab `Medicine` (`MED_HEADERS`: `Data, Ora, Medicina, Note,
   ID`; queue `ms_med_queue`, gid `ms_mgid`). The configured medicine list is a sheet preference
   (`meds`, one per line, defaults `DEFAULT_MEDS`) edited in Settings; log rows store the medicine name, so removing
   one from the list keeps its history.
