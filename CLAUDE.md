@@ -112,7 +112,13 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   appended by older app versions with the ID still in col G. While a feed is running the screen is kept on (Screen Wake Lock, on any screen:
   `syncWakeLock()`, called by `go()`, `renderFeeds()` and on `visibilitychange`; the Contrazioni screen always keeps it). Under each day header of the list a summary card (`feedDaySummary()`, passed as the optional `daySummary` callback of `dayGroupedList()`) shows breast count/minutes, bottles/ml, average and longest gap, pause time, first/last feed ("Giornata in corso" for today) and a summary of the day's notes: `feedNotesSummary()` splits notes
   into fragments, groups those matching `FEED_NOTE_THEMES` (regex → label, counted with times; `keep:true` also shows the written text,
-  e.g. a temperature) and lists the rest once, de-duplicated, as "Altro". It is a local heuristic: no LLM/API is called. ✏️ on a feed opens `editFeed()` in the generic `#edit-modal` (`saveEditFeed()` → `qtUpdate`). Tab `Medicine` (`MED_HEADERS`: `Data, Ora, Medicina, Note,
+  e.g. a temperature) and lists the rest once, de-duplicated, as "Altro". Optional AI summary: if the user saved a Google Gemini API key in
+  Settings (`saveGeminiKey()`, validated by listing models; stored device-only in `ms_gemini_key`, never in the sheet; removed by
+  `removeGeminiKey()` and by `signOut()`), `feedAiBlock()` shows the cached summary (`ms_ai_sum`, keyed by `hashStr()` of the prompt
+  from `feedAiPrompt()`, last 40 kept) with the local summary under "Dettaglio note", or the local summary while `requestFeedAi()` calls
+  `geminiGenerate()` and patches the card in place (no re-render); failures are shown in the card and retried after 2 min. Gemini calls
+  use plain `fetch` with the `x-goog-api-key` header (not `gFetch`, no Google token); the model is the newest stable `gemini-X-flash`
+  from the models list (`geminiModel()`, cached 7 days in `ms_gemini_model`, refreshed on a 404). ✏️ on a feed opens `editFeed()` in the generic `#edit-modal` (`saveEditFeed()` → `qtUpdate`). Tab `Medicine` (`MED_HEADERS`: `Data, Ora, Medicina, Note,
   ID`; queue `ms_med_queue`, gid `ms_mgid`). The configured medicine list is a sheet preference
   (`meds`, one per line, defaults `DEFAULT_MEDS`) edited in Settings; log rows store the medicine name, so removing
   one from the list keeps its history.

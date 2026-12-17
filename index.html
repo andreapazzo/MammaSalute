@@ -459,6 +459,10 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 .fs-row { font-size:13px; color:var(--ink); line-height:1.55; }
 .fs-notes { margin-top:6px; padding-top:6px; border-top:1px dashed var(--border); font-size:12px; color:var(--muted); line-height:1.5; }
 .fs-notes span { display:block; overflow-wrap:anywhere; }
+.fs-ai { font-size:13px; color:var(--ink); line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
+.fs-ai-st { font-size:11px; color:var(--muted); margin-top:4px; font-style:italic; }
+.fs-det { margin-top:6px; }
+.fs-det summary { cursor:pointer; font-size:11px; font-weight:700; color:var(--muted); }
 .day-hdr { font-size:12px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; margin:14px 0 8px; }
 </style>
 <!--<script src="https://cdn.jsdelivr.net/npm/eruda"></script><script>eruda.init();</script>-->
@@ -930,6 +934,7 @@ function signOut() {
     try { google.accounts.oauth2.revoke(tok, () => {}); } catch(e) {}
   }
   clearAccountState();
+  LS.del('ms_gemini_key', 'ms_gemini_model', 'ms_ai_sum');   // la chiave Gemini è personale: non resta sul dispositivo
   setChrome(false);
   showNav(false);
   showSyncBadge(false);
@@ -3161,6 +3166,7 @@ function feedDaySummary(k, items) {
   const avg = gaps.length ? gaps.reduce((s, g) => s + g.ms, 0) / gaps.length : 0;
   const max = gaps.reduce((m, g) => (!m || g.ms > m.ms ? g : m), null);
   const notes = feedNotesSummary(items);
+  const ai = notes ? feedAiBlock(k, items, notes) : '';
   const t = ms => localTime(ms).slice(0,5);
   const rows = [];
   if (br.length) rows.push(`🤱 <b>${br.length}</b> al seno (sx ${nSx} · dx ${nDx})${minTot ? ` · <b>${fmtSpan(minTot * 60000)}</b> effettivi` : ''}`);
@@ -3171,7 +3177,7 @@ function feedDaySummary(k, items) {
   return `<div class="feed-sum">
       <div class="fs-ttl">${today ? 'Giornata in corso' : 'Riepilogo della giornata'}</div>
       ${rows.map(r => `<div class="fs-row">${r}</div>`).join('')}
-      ${notes ? `<div class="fs-notes"><div style="font-weight:700;margin-bottom:2px">📝 Dalle note</div>${notes}</div>` : ''}
+      ${ai || (notes ? `<div class="fs-notes"><div style="font-weight:700;margin-bottom:2px">📝 Dalle note</div>${notes}</div>` : '')}
     </div>`;
 }
 // Temi ricorrenti nelle note delle poppate (sinonimi → un'unica voce). `g` = desinenza o/a.
@@ -3224,6 +3230,133 @@ function feedNotesSummary(items) {
     .map(([x, ts]) => `<span>• ${x.lbl(g).replace(/^./, c => c.toUpperCase())} ${when(ts)}${x.frags ? `: ${[...x.frags.values()].map(esc).join(' · ')}` : ''}</span>`);
   if (other.size) lines.push(`<span>• Altro: ${[...other.values()].map(o => `${esc(o.txt)}${o.times.length > 1 ? ` (${o.times.length} volte)` : ''}`).join(' · ')}</span>`);
   return lines.join('');
+}
+// ── Sintesi AI delle note con Google Gemini (facoltativa) ──────────────
+// La chiave API la inserisce l'utente in Impostazioni e resta SOLO su questo dispositivo
+// (ms_gemini_key, mai nel foglio). Le chiamate non passano da gFetch: niente token Google,
+// solo la chiave nell'header x-goog-api-key. Senza chiave o in caso di errore resta il
+// riassunto locale di feedNotesSummary().
+const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta';
+const GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash';
+function geminiKey() { return (LS.get('ms_gemini_key') || '').trim(); }
+function geminiErr(status, body) {
+  const m = String(body?.error?.message || '');
+  if (status === 400 && /api key/i.test(m)) return new Error('chiave non valida');
+  if (status === 401 || status === 403) return new Error('chiave non autorizzata per Gemini');
+  if (status === 429) return new Error('limite gratuito di Gemini raggiunto, riprova più tardi');
+  return new Error(m || `errore ${status}`);
+}
+async function geminiCall(path, key, opts = {}) {
+  const r = await fetch(`${GEMINI_API}/${path}`, { ...opts, headers:{ 'x-goog-api-key':key, 'Content-Type':'application/json' } });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = geminiErr(r.status, body); e.status = r.status; throw e; }
+  return body;
+}
+// Il modello "flash" stabile più recente disponibile per la chiave (cache 7 giorni)
+async function geminiModel(key, force) {
+  try {
+    const c = JSON.parse(LS.get('ms_gemini_model') || 'null');
+    if (!force && c?.name && Date.now() - c.at < 7 * 864e5) return c.name;
+  } catch(e) {}
+  const j = await geminiCall('models?pageSize=1000', key);
+  const names = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map(m => m.name.replace(/^models\//, ''));
+  const ver = n => parseFloat((n.match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1]) || 0;
+  const name = names.filter(n => /^gemini-\d+(\.\d+)?-flash$/.test(n)).sort((a, b) => ver(b) - ver(a))[0]
+            || (names.includes(GEMINI_FALLBACK_MODEL) ? GEMINI_FALLBACK_MODEL : names.find(n => /^gemini-.*flash/.test(n)))
+            || GEMINI_FALLBACK_MODEL;
+  LS.set('ms_gemini_model', JSON.stringify({ name, at: Date.now() }));
+  return name;
+}
+async function geminiGenerate(prompt, retry = true) {
+  const key = geminiKey();
+  if (!key) throw new Error('nessuna chiave');
+  const model = await geminiModel(key);
+  try {
+    const j = await geminiCall(`models/${encodeURIComponent(model)}:generateContent`, key, { method:'POST', body: JSON.stringify({
+      contents:[{ role:'user', parts:[{ text:prompt }] }],
+      generationConfig:{ temperature:0.3 },
+    })});
+    const txt = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim();
+    if (!txt) throw new Error('risposta vuota');
+    return txt;
+  } catch(e) {
+    if (retry && e.status === 404) { LS.del('ms_gemini_model'); return geminiGenerate(prompt, false); }   // modello ritirato
+    throw e;
+  }
+}
+function hashStr(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+function aiCache() { try { return JSON.parse(LS.get('ms_ai_sum') || '{}'); } catch(e) { return {}; } }
+function aiCachePut(h, txt) {
+  const c = aiCache(); delete c[h]; c[h] = txt;
+  const ks = Object.keys(c); ks.slice(0, Math.max(0, ks.length - 40)).forEach(x => delete c[x]);   // tiene le ultime 40
+  LS.set('ms_ai_sum', JSON.stringify(c));
+}
+const aiPending = new Set(), aiFailed = {};   // h → { at, msg }
+function feedAiPrompt(k, items) {
+  const today = k === dayStart(Date.now()), g = babySex() === 'F' ? 'della bimba' : babySex() === 'M' ? 'del bimbo' : 'del neonato';
+  const lines = items.map(f => `- ${localTime(f.ts).slice(0,5)} · ${FEED[f.tipo].label}` +
+    (f.min != null ? ` ${Math.round(f.min)} min` : '') + (f.pausa ? ` (+${Math.round(f.pausa)} min di pausa)` : '') +
+    (f.ml != null ? ` ${Math.round(f.ml)} ml` : '') + (f.note ? ` · nota: "${f.note.replace(/\s+/g, ' ')}"` : '')).join('\n');
+  return `Aiuti due genitori a tenere traccia delle poppate ${g}${babyName() ? ` (${babyName()})` : ''}. ` +
+    `Ecco le poppate del ${new Date(k).toLocaleDateString('it-IT', { weekday:'long', day:'numeric', month:'long' })} ` +
+    `(giornata ${today ? 'ancora in corso' : 'conclusa'}), con le note scritte dai genitori:\n${lines}\n\n` +
+    `Scrivi in italiano una sintesi della giornata basata soprattutto sulle note: al massimo 3 frasi brevi (massimo 60 parole). ` +
+    `Raggruppa ciò che si ripete (es. rigurgiti, sonno, pianto, fame) e indica quando serve il momento della giornata ` +
+    `(notte, mattina, pomeriggio, sera). Non ripetere il numero di poppate, minuti o ml (sono già mostrati). ` +
+    `Non dare consigli medici né diagnosi. Solo testo semplice, senza elenchi, titoli o markdown.`;
+}
+// Blocco "Sintesi Gemini" del riepilogo: dalla cache, oppure il riassunto locale mentre la richiesta è in corso
+function feedAiBlock(k, items, localHtml) {
+  if (!geminiKey()) return '';
+  const prompt = feedAiPrompt(k, items), h = hashStr(prompt), cached = aiCache()[h];
+  const details = `<details class="fs-det"><summary>Dettaglio note</summary>${localHtml}</details>`;
+  if (cached) return `<div class="fs-notes" id="ai-${h}"><div style="font-weight:700;margin-bottom:2px">✨ Sintesi delle note</div>
+      <div class="fs-ai">${esc(cached)}</div>${details}</div>`;
+  const fail = aiFailed[h];
+  if (!fail || Date.now() - fail.at > 120000) setTimeout(() => requestFeedAi(h, prompt, localHtml), 0);
+  return `<div class="fs-notes" id="ai-${h}"><div style="font-weight:700;margin-bottom:2px">📝 Dalle note</div>${localHtml}
+      <div class="fs-ai-st">${fail ? `⚠️ Sintesi Gemini non disponibile: ${esc(fail.msg)}` : '✨ Sintesi Gemini in preparazione…'}</div></div>`;
+}
+async function requestFeedAi(h, prompt, localHtml) {
+  if (aiPending.has(h) || aiCache()[h]) return;
+  aiPending.add(h);
+  try {
+    const txt = await geminiGenerate(prompt);
+    aiCachePut(h, txt);
+    delete aiFailed[h];
+    const el = document.getElementById(`ai-${h}`);
+    if (el) el.innerHTML = `<div style="font-weight:700;margin-bottom:2px">✨ Sintesi delle note</div><div class="fs-ai">${esc(txt)}</div>
+      <details class="fs-det"><summary>Dettaglio note</summary>${localHtml}</details>`;
+  } catch(e) {
+    const msg = navigator.onLine === false ? 'sei offline' : e.message;
+    aiFailed[h] = { at: Date.now(), msg };
+    const st = document.querySelector(`#ai-${h} .fs-ai-st`);
+    if (st) st.textContent = `⚠️ Sintesi Gemini non disponibile: ${msg}`;
+  } finally {
+    aiPending.delete(h);
+  }
+}
+async function saveGeminiKey() {
+  const el = document.getElementById('gem-key'), key = (el?.value || '').trim();
+  if (!key) { toast('Incolla la chiave API di Gemini', 'err'); return; }
+  const btn = document.getElementById('gem-save');
+  btn.disabled = true; btn.textContent = 'Verifico…';
+  try {
+    const model = await geminiModel(key, true);
+    LS.set('ms_gemini_key', key);
+    toast(`✓ Chiave Gemini salvata (${model})`, 'ok');
+  } catch(e) {
+    LS.del('ms_gemini_model');
+    toast('Chiave non salvata: ' + (navigator.onLine === false ? 'sei offline' : e.message), 'err');
+  }
+  Object.keys(aiFailed).forEach(x => delete aiFailed[x]);
+  if (S.screen === 'settings') renderSettings();
+}
+function removeGeminiKey() {
+  LS.del('ms_gemini_key', 'ms_gemini_model', 'ms_ai_sum');
+  toast('Chiave Gemini rimossa da questo dispositivo', 'ok');
+  if (S.screen === 'settings') renderSettings();
 }
 // Seno da proporre: l'opposto dell'ultimo usato
 function nextBreast() {
@@ -4348,6 +4481,28 @@ function renderSettings() {
         <input type="text" class="f-input" id="med-new" placeholder="es. Vitamina D" style="flex:1" onkeydown="if(event.key==='Enter')addMedConfig()">
         <button class="btn btn-primary" style="width:auto;padding:0 18px" onclick="addMedConfig()">Aggiungi</button>
       </div>
+    </div>` : ''}
+
+    ${on ? `
+    <div class="card" style="margin-bottom:14px">
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px">✨ Sintesi delle note con Gemini</div>
+      <div style="font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:10px">
+        Facoltativa. Con una chiave API gratuita di Google Gemini il riepilogo giornaliero delle <b>Poppate</b> riassume
+        le note con l'AI; senza chiave resta il riassunto automatico. Per crearla: apri
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>,
+        accedi con il tuo account Google e tocca <b>Create API key</b>.<br>
+        La chiave resta <b>solo su questo telefono</b> (non nel foglio): va inserita su ogni dispositivo.
+        Nel piano gratuito Google può usare i testi inviati per migliorare i suoi servizi.
+      </div>
+      ${geminiKey() ? `
+      <div class="med-cfg">
+        <span style="flex:1;min-width:0">🔑 Chiave impostata (…${esc(geminiKey().slice(-4))})</span>
+        <button onclick="removeGeminiKey()" style="width:auto;padding:0 10px;font-weight:700;color:var(--ink)">Rimuovi</button>
+      </div>` : `
+      <div style="display:flex;gap:8px">
+        <input type="password" class="f-input" id="gem-key" placeholder="Incolla la chiave API" autocomplete="off" style="flex:1;min-width:0" onkeydown="if(event.key==='Enter')saveGeminiKey()">
+        <button class="btn btn-primary" id="gem-save" style="width:auto;padding:0 16px" onclick="saveGeminiKey()">Salva</button>
+      </div>`}
     </div>` : ''}
 
     <div class="card" style="margin-bottom:14px">
