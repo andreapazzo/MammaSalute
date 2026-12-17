@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v19'; // v19: riepilogo giornaliero delle poppate, pausa salvata nelle poppate e riassunto delle note. v18: nessun limite di lunghezza sulle note (dopo v17: barra unica "Sessione scaduta" e coda offline anche per rilevamenti e crescita)
+const CACHE_NAME = 'mammasalute-v20'; // v20: sintesi delle note con Gemini (chiave facoltativa, condivisa nel foglio, scheda Sintesi). v19: riepilogo giornaliero delle poppate e pausa salvata nelle poppate. v18: nessun limite di lunghezza sulle note
 const STATIC_ASSETS = [
   './',
   'index.html',
