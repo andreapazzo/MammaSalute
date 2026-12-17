@@ -103,11 +103,16 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   headers, gid/queue localStorage keys, `row`/`parse` mappers) driven by `qtLoad`, `qtFlush`, `qtAdd`, `qtDelete`,
   `qtUpdateSync`, `qtUpdate` (edits an entry: in the queue if not yet sent, else rewrites the row via
   `updateRowById()`); `flushBabyQueues()` flushes them together with Pannolini. Tab `Poppate` (`FEED_HEADERS`:
-  `Data, Ora, Tipo, Durata (min), Quantità (ml), Note, ID`; Tipo `Seno sinistro|Seno destro|Biberon` ↔ `sx|dx|bib`
+  `Data, Ora, Tipo, Durata (min), Quantità (ml), Note, Pausa (min), ID`; Tipo `Seno sinistro|Seno destro|Biberon` ↔ `sx|dx|bib`
   via `parseFeed`; queue `ms_feed_queue`, gid `ms_fgid`). The breast timer state `ms_feed_active` is
   `{tipo, start, paused, pauseAt, note}`: `toggleFeedPause()` pauses/resumes, `feedElapsed()` excludes pauses from
-  the recorded duration. While a feed is running the screen is kept on (Screen Wake Lock, on any screen:
-  `syncWakeLock()`, called by `go()`, `renderFeeds()` and on `visibilitychange`; the Contrazioni screen always keeps it). Under each day header of the list a summary card (`feedDaySummary()`, passed as the optional `daySummary` callback of `dayGroupedList()`) shows breast count/minutes, bottles/ml, average and longest gap, first/last feed and the day's notes ("Giornata in corso" for today). ✏️ on a feed opens `editFeed()` in the generic `#edit-modal` (`saveEditFeed()` → `qtUpdate`). Tab `Medicine` (`MED_HEADERS`: `Data, Ora, Medicina, Note,
+  the recorded duration; the accumulated pause is saved as `pausa` (minutes; a pause still running when the feed is stopped
+  is not counted) and `feedEnd()` = start + durata + pausa. Tabs from before the `Pausa (min)` column get it inserted before ID by
+  `migrateFeedSheet()` (`QT.feed.migrate`, done-flag `ms_feed_cols:<sid>`); `fixFeedRow()` (`QT.feed.fix`, applied by `qtLoad`) reads rows
+  appended by older app versions with the ID still in col G. While a feed is running the screen is kept on (Screen Wake Lock, on any screen:
+  `syncWakeLock()`, called by `go()`, `renderFeeds()` and on `visibilitychange`; the Contrazioni screen always keeps it). Under each day header of the list a summary card (`feedDaySummary()`, passed as the optional `daySummary` callback of `dayGroupedList()`) shows breast count/minutes, bottles/ml, average and longest gap, pause time, first/last feed ("Giornata in corso" for today) and a summary of the day's notes: `feedNotesSummary()` splits notes
+  into fragments, groups those matching `FEED_NOTE_THEMES` (regex → label, counted with times; `keep:true` also shows the written text,
+  e.g. a temperature) and lists the rest once, de-duplicated, as "Altro". It is a local heuristic: no LLM/API is called. ✏️ on a feed opens `editFeed()` in the generic `#edit-modal` (`saveEditFeed()` → `qtUpdate`). Tab `Medicine` (`MED_HEADERS`: `Data, Ora, Medicina, Note,
   ID`; queue `ms_med_queue`, gid `ms_mgid`). The configured medicine list is a sheet preference
   (`meds`, one per line, defaults `DEFAULT_MEDS`) edited in Settings; log rows store the medicine name, so removing
   one from the list keeps its history.
