@@ -106,7 +106,8 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   `Data, Ora, Tipo, Durata (min), Quantità (ml), Note, ID`; Tipo `Seno sinistro|Seno destro|Biberon` ↔ `sx|dx|bib`
   via `parseFeed`; queue `ms_feed_queue`, gid `ms_fgid`). The breast timer state `ms_feed_active` is
   `{tipo, start, paused, pauseAt, note}`: `toggleFeedPause()` pauses/resumes, `feedElapsed()` excludes pauses from
-  the recorded duration. ✏️ on a feed opens `editFeed()` in the generic `#edit-modal` (`saveEditFeed()` → `qtUpdate`). Tab `Medicine` (`MED_HEADERS`: `Data, Ora, Medicina, Note,
+  the recorded duration. While a feed is running the screen is kept on (Screen Wake Lock, on any screen:
+  `syncWakeLock()`, called by `go()`, `renderFeeds()` and on `visibilitychange`; the Contrazioni screen always keeps it). ✏️ on a feed opens `editFeed()` in the generic `#edit-modal` (`saveEditFeed()` → `qtUpdate`). Tab `Medicine` (`MED_HEADERS`: `Data, Ora, Medicina, Note,
   ID`; queue `ms_med_queue`, gid `ms_mgid`). The configured medicine list is a sheet preference
   (`meds`, one per line, defaults `DEFAULT_MEDS`) edited in Settings; log rows store the medicine name, so removing
   one from the list keeps its history.
@@ -124,9 +125,13 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
 - **Bimbo: Pannolini** — tab `Pannolini` (`DIAP_HEADERS`: `Data, Ora, Tipo, Note, ID`; Tipo is `Pipì`, `Cacca`
   or `Pipì + Cacca`, parsed back by `parseTipo`). One tap = one entry; same offline-queue pattern as contractions
   (`ms_diap_queue`, `flushDiapQueue()`, gid cached in `ms_dgid`).
-- **Bimbo: Crescita** — tab `Crescita` (`GROWTH_HEADERS`: `Data, Peso (kg), Altezza (cm), Note, ID`, gid in
+- **Bimbo: Crescita** — tab `Crescita` (`GROWTH_HEADERS`: `Data, Peso (kg), Altezza (cm), Note, Luogo, ID`, gid in
   `ms_ggid`), with its own offline queue like Rilevamenti (`ms_growth_queue`, `flushGrowthQueue()`, status row
-  `#growth-sync`; flushed by `flushBabyQueues()`). The first entry of `NAV.bimbo` (`BABY_HOME`, Poppate) is the
+  `#growth-sync`; flushed by `flushBabyQueues()`; edits of a still-queued entry are applied in the queue). `Luogo` is mandatory on new/edited entries (`GROWTH_PLACES`:
+  ospedale/consultorio/pediatra/casa, the sheet stores the label, `parsePlace` reads it back; picker `placeButtons`).
+  Tabs from before the `Luogo` column get it inserted before ID by `migrateGrowthSheet()` (run by `ensureGrowthSheet`,
+  done-flag `ms_growth_cols:<sid>`); `loadGrowth()` also tolerates rows appended by older app versions (ID in col E).
+  ✏️ opens `editGrowth()` in `#edit-modal` (`saveEditGrowth()` → `updateRowById`); `readGrowthForm(prefix)` validates both forms. The first entry of `NAV.bimbo` (`BABY_HOME`, Poppate) is the
   baby section's landing screen. Weight input > 100 is treated as grams. Baby tabs are created/loaded
   by `loadBaby()` only when the section is enabled; its errors never block the app.
 - **API access** — `gFetch()` is the sole fetch wrapper: attaches the bearer token, and on a 401 clears

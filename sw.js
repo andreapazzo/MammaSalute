@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v15'; // v15: barra unica "Sessione scaduta" e coda offline anche per rilevamenti e crescita (dopo v14: note per ostetrica/pediatra)
+const CACHE_NAME = 'mammasalute-v17'; // v17: barra unica "Sessione scaduta" e coda offline anche per rilevamenti e crescita (dopo v16: schermo acceso durante la poppata)
 const STATIC_ASSETS = [
   './',
   'index.html',
