@@ -458,11 +458,7 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 .fs-ttl { font-size:11px; font-weight:800; color:var(--mauve-dk); text-transform:uppercase; letter-spacing:.4px; margin-bottom:4px; }
 .fs-row { font-size:13px; color:var(--ink); line-height:1.55; }
 .fs-notes { margin-top:6px; padding-top:6px; border-top:1px dashed var(--border); font-size:12px; color:var(--muted); line-height:1.5; }
-.fs-notes span { display:block; overflow-wrap:anywhere; }
 .fs-ai { font-size:13px; color:var(--ink); line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
-.fs-ai-st { font-size:11px; color:var(--muted); margin-top:4px; font-style:italic; }
-.fs-det { margin-top:6px; }
-.fs-det summary { cursor:pointer; font-size:11px; font-weight:700; color:var(--muted); }
 .day-hdr { font-size:12px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; margin:14px 0 8px; }
 </style>
 <!--<script src="https://cdn.jsdelivr.net/npm/eruda"></script><script>eruda.init();</script>-->
@@ -3166,8 +3162,7 @@ function feedDaySummary(k, items) {
   for (let i = 1; i < items.length; i++) gaps.push({ ms: items[i].ts - items[i-1].ts, from: items[i-1].ts, to: items[i].ts });
   const avg = gaps.length ? gaps.reduce((s, g) => s + g.ms, 0) / gaps.length : 0;
   const max = gaps.reduce((m, g) => (!m || g.ms > m.ms ? g : m), null);
-  const notes = feedNotesSummary(items);
-  const ai = notes ? feedAiBlock(k, items, notes) : '';
+  const ai = items.some(f => f.note) ? feedAiBlock(k, items) : '';
   const t = ms => localTime(ms).slice(0,5);
   const rows = [];
   if (br.length) rows.push(`🤱 <b>${br.length}</b> al seno (sx ${nSx} · dx ${nDx})${minTot ? ` · <b>${fmtSpan(minTot * 60000)}</b> effettivi` : ''}`);
@@ -3178,65 +3173,14 @@ function feedDaySummary(k, items) {
   return `<div class="feed-sum">
       <div class="fs-ttl">${today ? 'Giornata in corso' : 'Riepilogo della giornata'}</div>
       ${rows.map(r => `<div class="fs-row">${r}</div>`).join('')}
-      ${ai || (notes ? `<div class="fs-notes"><div style="font-weight:700;margin-bottom:2px">📝 Dalle note</div>${notes}</div>` : '')}
+      ${ai}
     </div>`;
-}
-// Temi ricorrenti nelle note delle poppate (sinonimi → un'unica voce). `g` = desinenza o/a.
-const FEED_NOTE_THEMES = [
-  { re:/rigurgit|rigett|ha rimesso/,                                  lbl:() => 'rigurgito' },
-  { re:/vomit/,                                                       lbl:() => 'vomito' },
-  { re:/singhiozz/,                                                   lbl:() => 'singhiozzo' },
-  { re:/rutt/,                                                        lbl:() => 'ruttino' },
-  { re:/colic|\baria\b|\bgas|pancia|pancino|scorregg/,             lbl:() => 'coliche / aria' },
-  { re:/piang|piant|agitat|nervos|irrequiet|urla|strill|inquiet/,     lbl:() => 'pianto / agitazione' },
-  { re:/addorment|dormit|dorme|sonno|crollat|assopit|sonnolent/,      lbl:g => `si è addormentat${g}` },
-  { re:/attacc|ragad|capezzol|non prende|si stacca|staccat/,          lbl:() => 'difficoltà di attacco' },
-  { re:/sputat|lasciat|avanzat|rifiut|non ha finito|non ha voluto|poco interess/, lbl:() => 'ha lasciato / rifiutato' },
-  { re:/\bfame|affamat|voleva ancora|ancora fame|non sazi|cercava ancora/, lbl:() => 'aveva ancora fame' },
-  { re:/(?<!non )sazi|soddisfatt|tranquill|seren|calm/,                      lbl:g => `tranquill${g} / sazi${g}` },
-  { re:/cacca|scarica|evacu/,                                         lbl:() => 'cacca' },
-  { re:/febbr|temperatura/,                                           lbl:() => 'febbre / temperatura', keep:true },
-  { re:/tiralatte|latte tirato|\btirato/,                            lbl:() => 'latte tirato' },
-  { re:/aggiunta|artificial|formula/,                                 lbl:() => 'aggiunta di artificiale' },
-];
-// Riassunto delle note di una giornata: le note vengono spezzate in frammenti, i frammenti
-// riconducibili a un tema ricorrente sono raggruppati e contati (con gli orari), il resto
-// compare una sola volta (senza doppioni) come "altro".
-function feedNotesSummary(items) {
-  const g = babySex() === 'F' ? 'a' : 'o', t = ms => localTime(ms).slice(0,5);
-  const themes = new Map(), other = new Map();
-  FEED_NOTE_THEMES.forEach(x => { x.frags = null; });
-  for (const f of items) {
-    if (!f.note) continue;
-    const frags = f.note.split(/(?<!\d)[.,](?!\d)|[;\n!?]+|\s+(?:e|poi|ma|però|dopo)\s+/i).map(x => x.trim()).filter(x => x.length > 1);
-    const hit = new Set();
-    for (const fr of frags) {
-      const low = fr.toLowerCase();
-      const th = FEED_NOTE_THEMES.filter(x => x.re.test(low));
-      if (!th.length) {
-        const key = low.replace(/\s+/g, ' ');
-        if (!other.has(key)) other.set(key, { txt:fr, times:[] });
-        if (!other.get(key).times.includes(f.ts)) other.get(key).times.push(f.ts);
-      }
-      th.forEach(x => hit.add(x));
-    }
-    hit.forEach(x => { if (!themes.has(x)) themes.set(x, []); themes.get(x).push(f.ts); });
-    // per i temi con un valore da non perdere (es. la temperatura) conserva il testo scritto
-    frags.forEach(fr => FEED_NOTE_THEMES.filter(x => x.keep && x.re.test(fr.toLowerCase()))
-      .forEach(x => { (x.frags ||= new Map()).set(fr.toLowerCase(), fr); }));
-  }
-  if (!themes.size && !other.size) return '';
-  const when = ts => ts.length === 1 ? `alle ${t(ts[0])}` : `<b>${ts.length} volte</b> (${ts.map(t).join(', ')})`;
-  const lines = [...themes].sort((a, b) => b[1].length - a[1].length)
-    .map(([x, ts]) => `<span>• ${x.lbl(g).replace(/^./, c => c.toUpperCase())} ${when(ts)}${x.frags ? `: ${[...x.frags.values()].map(esc).join(' · ')}` : ''}</span>`);
-  if (other.size) lines.push(`<span>• Altro: ${[...other.values()].map(o => `${esc(o.txt)}${o.times.length > 1 ? ` (${o.times.length} volte)` : ''}`).join(' · ')}</span>`);
-  return lines.join('');
 }
 // ── Sintesi AI delle note con Google Gemini (facoltativa) ──────────────
 // La chiave API la inserisce l'utente in Impostazioni e resta SOLO su questo dispositivo
 // (ms_gemini_key, mai nel foglio). Le chiamate non passano da gFetch: niente token Google,
-// solo la chiave nell'header x-goog-api-key. Senza chiave o in caso di errore resta il
-// riassunto locale di feedNotesSummary().
+// solo la chiave nell'header x-goog-api-key. Senza una sintesi (dal foglio o da Gemini) il riepilogo
+// non mostra nulla sulle note.
 const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta';
 const GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash-lite';
 function geminiKey() { return (LS.get('ms_gemini_key') || '').trim(); }
@@ -3347,21 +3291,19 @@ async function saveAiToSheet(k, h, txt) {
     if (!isAuthErr(e)) LS.del('ms_sgid');
   }
 }
-// Blocco "Sintesi" del riepilogo: dal foglio o dalla cache locale, altrimenti (con la chiave) la chiede a
-// Gemini mostrando intanto il riassunto locale. Senza chiave e senza sintesi nel foglio: niente.
-function feedAiBlock(k, items, localHtml) {
+// Blocco "Sintesi" del riepilogo: dal foglio o dalla cache locale; altrimenti (con la chiave) la chiede a
+// Gemini e la inserisce nel segnaposto vuoto quando arriva. Finché non c'è una sintesi non si vede nulla.
+function aiHtml(txt) { return `<div style="font-weight:700;margin-bottom:2px">✨ Sintesi delle note</div><div class="fs-ai">${esc(txt)}</div>`; }
+function feedAiBlock(k, items) {
   const { prompt, h } = feedAiPrompt(k, items), local = aiCache()[h], cached = (S.aiSheet || {})[h] || local;
   if (!cached && !geminiKey()) return '';
   if (local && !(S.aiSheet || {})[h]) setTimeout(() => saveAiToSheet(k, h, local), 0);   // generata offline o prima di questa versione
-  const details = `<details class="fs-det"><summary>Dettaglio note</summary>${localHtml}</details>`;
-  if (cached) return `<div class="fs-notes" id="ai-${h}"><div style="font-weight:700;margin-bottom:2px">✨ Sintesi delle note</div>
-      <div class="fs-ai">${esc(cached)}</div>${details}</div>`;
-  const fail = aiFailed[h];
-  if (!fail || Date.now() - fail.at > 120000) setTimeout(() => requestFeedAi(k, h, prompt, localHtml), 0);
-  return `<div class="fs-notes" id="ai-${h}"><div style="font-weight:700;margin-bottom:2px">📝 Dalle note</div>${localHtml}
-      <div class="fs-ai-st">${fail ? `⚠️ Sintesi Gemini non disponibile: ${esc(fail.msg)}` : '✨ Sintesi Gemini in preparazione…'}</div></div>`;
+  if (cached) return `<div class="fs-notes">${aiHtml(cached)}</div>`;
+  const fail = aiFailed[h];   // dopo un errore (offline, limite raggiunto…) riprova al più ogni 2 minuti
+  if (!fail || Date.now() - fail.at > 120000) setTimeout(() => requestFeedAi(k, h, prompt), 0);
+  return `<div id="ai-${h}"></div>`;
 }
-async function requestFeedAi(k, h, prompt, localHtml) {
+async function requestFeedAi(k, h, prompt) {
   if (aiPending.has(h) || aiCache()[h] || (S.aiSheet || {})[h]) return;
   aiPending.add(h);
   try {
@@ -3370,13 +3312,10 @@ async function requestFeedAi(k, h, prompt, localHtml) {
     saveAiToSheet(k, h, txt);
     delete aiFailed[h];
     const el = document.getElementById(`ai-${h}`);
-    if (el) el.innerHTML = `<div style="font-weight:700;margin-bottom:2px">✨ Sintesi delle note</div><div class="fs-ai">${esc(txt)}</div>
-      <details class="fs-det"><summary>Dettaglio note</summary>${localHtml}</details>`;
+    if (el) { el.className = 'fs-notes'; el.innerHTML = aiHtml(txt); }
   } catch(e) {
-    const msg = navigator.onLine === false ? 'sei offline' : e.message;
-    aiFailed[h] = { at: Date.now(), msg };
-    const st = document.querySelector(`#ai-${h} .fs-ai-st`);
-    if (st) st.textContent = `⚠️ Sintesi Gemini non disponibile: ${msg}`;
+    console.warn('Sintesi Gemini non disponibile:', e.message);
+    aiFailed[h] = { at: Date.now() };
   } finally {
     aiPending.delete(h);
   }
@@ -4532,7 +4471,7 @@ function renderSettings() {
       <div style="font-size:15px;font-weight:700;margin-bottom:4px">✨ Sintesi delle note con Gemini</div>
       <div style="font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:10px">
         Facoltativa. Con una chiave API gratuita di Google Gemini il riepilogo giornaliero delle <b>Poppate</b> riassume
-        le note con l'AI; senza chiave resta il riassunto automatico. Per crearla: apri
+        le note con l'AI (senza sintesi non viene mostrato nulla). Per crearla: apri
         <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>,
         accedi con il tuo account Google e tocca <b>Create API key</b>.<br>
         La chiave resta <b>solo su questo telefono</b> (non nel foglio). Le sintesi invece vengono salvate nella scheda

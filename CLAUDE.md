@@ -110,18 +110,16 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   is not counted) and `feedEnd()` = start + durata + pausa. Tabs from before the `Pausa (min)` column get it inserted before ID by
   `migrateFeedSheet()` (`QT.feed.migrate`, done-flag `ms_feed_cols:<sid>`); `fixFeedRow()` (`QT.feed.fix`, applied by `qtLoad`) reads rows
   appended by older app versions with the ID still in col G. While a feed is running the screen is kept on (Screen Wake Lock, on any screen:
-  `syncWakeLock()`, called by `go()`, `renderFeeds()` and on `visibilitychange`; the Contrazioni screen always keeps it). Under each day header of the list a summary card (`feedDaySummary()`, passed as the optional `daySummary` callback of `dayGroupedList()`) shows breast count/minutes, bottles/ml, average and longest gap, pause time, first/last feed ("Giornata in corso" for today) and a summary of the day's notes: `feedNotesSummary()` splits notes
-  into fragments, groups those matching `FEED_NOTE_THEMES` (regex → label, counted with times; `keep:true` also shows the written text,
-  e.g. a temperature) and lists the rest once, de-duplicated, as "Altro". Optional AI summary: if the user saved a Google Gemini API key in
+  `syncWakeLock()`, called by `go()`, `renderFeeds()` and on `visibilitychange`; the Contrazioni screen always keeps it). Under each day header of the list a summary card (`feedDaySummary()`, passed as the optional `daySummary` callback of `dayGroupedList()`) shows breast count/minutes, bottles/ml, average and longest gap, pause time, first/last feed ("Giornata in corso" for today) and, only when one exists, an AI summary of the day's notes (no local fallback: otherwise nothing is shown about the notes). Optional AI summary: if the user saved a Google Gemini API key in
   Settings (`saveGeminiKey()`, validated by listing models; stored device-only in `ms_gemini_key`, never in the sheet; removed by
-  `removeGeminiKey()` and by `signOut()`), `feedAiBlock()` shows the summary from the sheet or the local cache (`ms_ai_sum`), keyed by
+  `removeGeminiKey()` and by `signOut()`), `feedAiBlock()` shows the summary from the sheet or the local cache (`ms_ai_sum`), or an empty placeholder `#ai-<hash>` filled in place when Gemini answers (errors are only logged, retried after 2 min), keyed by
   the hash `feedAiPrompt()` returns with the prompt (`hashStr()` of the day + the feeds with a note only, so a new request happens
   only when the day's notes change and the hash is the same on every device). Summaries are shared through the sheet: tab `Sintesi`
   (`SUM_HEADERS`: `Data, Sintesi, Aggiornata il, Hash, ID`, ID = `s<date>`, gid `ms_sgid`) is created on the first write by
   `saveAiToSheet()` (one row per day, overwritten via `updateRowById` when the hash changes; locally cached summaries missing from the
   sheet are pushed too) and read into `S.aiSheet` (hash → text) by `loadAiSheet()` at the end of `loadBaby()`; devices without a key
-  show sheet summaries and never call Gemini, last 40 kept) with the local summary under "Dettaglio note", or the local summary while `requestFeedAi()` calls
-  `geminiGenerate()` and patches the card in place (no re-render); failures are shown in the card and retried after 2 min. Gemini calls
+  show sheet summaries and never call Gemini (`ms_ai_sum` keeps the last 40); `requestFeedAi()` calls
+  `geminiGenerate()` and patches the placeholder in place (no re-render). Gemini calls
   use plain `fetch` with the `x-goog-api-key` header (not `gFetch`, no Google token); the model is the newest stable `gemini-X-flash-lite` (higher free-tier daily limit), else `gemini-X-flash`,
   from the models list (`geminiModel()`, cached 7 days in `ms_gemini_model`, refreshed on a 404). ✏️ on a feed opens `editFeed()` in the generic `#edit-modal` (`saveEditFeed()` → `qtUpdate`). Tab `Medicine` (`MED_HEADERS`: `Data, Ora, Medicina, Note,
   ID`; queue `ms_med_queue`, gid `ms_mgid`). The configured medicine list is a sheet preference
