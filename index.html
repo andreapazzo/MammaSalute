@@ -344,6 +344,11 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 .switch input:checked + .sl::before { transform:translateX(20px); }
 
 /* ── Pannolini ──────────────────────────────────────────────── */
+.place-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+.place-btn { display:flex; flex-direction:column; align-items:center; gap:2px; padding:8px 2px; border-radius:12px;
+  border:1.5px solid var(--border); background:var(--input); font:inherit; font-size:11px; font-weight:700; color:var(--ink); cursor:pointer; }
+.place-btn span { font-size:20px; line-height:1.2; }
+.place-btn.sel { border-color:var(--mauve); background:var(--mauve); color:#fff; }
 .diap-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:12px; }
 .diap-btn {
   border-radius:20px; border:1.5px solid; padding:16px 4px 14px; cursor:pointer; font-family:inherit;
@@ -568,7 +573,7 @@ function pendingCount(sid) {
 // Dimentica un foglio su questo dispositivo (il file su Drive non viene toccato)
 function forgetSheet(id) {
   setSheetList(sheetList().filter(x => x.id !== id));
-  LS.del(...QUEUE_KEYS.map(k => sk(k, id)), sk('ms_contr_active', id), sk('ms_feed_active', id), sk('ms_prefs', id), sk('ms_prefs_dirty', id), sk('ms_note_cols', id));
+  LS.del(...QUEUE_KEYS.map(k => sk(k, id)), sk('ms_contr_active', id), sk('ms_feed_active', id), sk('ms_prefs', id), sk('ms_prefs_dirty', id), sk('ms_note_cols', id), sk('ms_growth_cols', id));
 }
 // Versioni precedenti: code non legate a un foglio → le assegna al foglio in uso
 function migrateLegacyQueues(sid) {
@@ -2148,7 +2153,44 @@ function renderContractions() {
 const DIAP_SHEET     = 'Pannolini';
 const DIAP_HEADERS   = ['Data','Ora','Tipo','Note','ID'];
 const GROWTH_SHEET   = 'Crescita';
-const GROWTH_HEADERS = ['Data','Peso (kg)','Altezza (cm)','Note','ID'];
+const GROWTH_HEADERS = ['Data','Peso (kg)','Altezza (cm)','Note','Luogo','ID'];
+// Dove è stata fatta la misurazione (obbligatorio sulle nuove; nel foglio va l'etichetta)
+const GROWTH_PLACES = {
+  ospedale:    { label:'Ospedale',    ico:'🏥' },
+  consultorio: { label:'Consultorio', ico:'🏢' },
+  pediatra:    { label:'Pediatra',    ico:'🩺' },
+  casa:        { label:'Casa',        ico:'🏠' },
+};
+function parsePlace(v) {
+  v = String(v || '').trim().toLowerCase();
+  return Object.keys(GROWTH_PLACES).find(k => k === v || GROWTH_PLACES[k].label.toLowerCase() === v) || '';
+}
+function placeHtml(k) { const p = GROWTH_PLACES[k]; return p ? `${p.ico} ${p.label}` : ''; }
+function placeButtons(prefix, sel) {
+  return `<div class="place-grid" id="${prefix}-place">${Object.keys(GROWTH_PLACES).map(k =>
+    `<button type="button" class="place-btn ${sel===k?'sel':''}" data-p="${k}" onclick="pickPlace('${prefix}','${k}')">
+       <span>${GROWTH_PLACES[k].ico}</span>${GROWTH_PLACES[k].label}</button>`).join('')}</div>`;
+}
+function pickPlace(prefix, k) {
+  document.querySelectorAll(`#${prefix}-place .place-btn`).forEach(b => b.classList.toggle('sel', b.dataset.p === k));
+}
+function pickedPlace(prefix) { return document.querySelector(`#${prefix}-place .place-btn.sel`)?.dataset.p || ''; }
+function growthRow(e) { return [e.date, e.peso ?? '', e.altezza ?? '', e.note || '', GROWTH_PLACES[e.luogo]?.label || '', e.id]; }
+// Schede "Crescita" create prima della colonna Luogo (Data, Peso, Altezza, Note, ID): inserisce la colonna prima di ID
+async function migrateGrowthSheet() {
+  const sid = S.sheetId, flag = sk('ms_growth_cols', sid);
+  if (LS.get(flag) === '6') return;
+  const base = `https://sheets.googleapis.com/v4/spreadsheets/${sid}`;
+  const r = await gFetch(`${base}/values/${GROWTH_SHEET}!A1:Z1`);
+  const h = (r.values || [])[0] || [];
+  if (!h.includes('Luogo') && h[4] === 'ID') {
+    await gFetch(`${base}:batchUpdate`, { method:'POST', body: JSON.stringify({ requests:[
+      { insertDimension:{ range:{ sheetId:S.growthGid, dimension:'COLUMNS', startIndex:4, endIndex:5 }, inheritFromBefore:true } },
+    ]})});
+    await gFetch(`${base}/values/${GROWTH_SHEET}!E1?valueInputOption=RAW`, { method:'PUT', body: JSON.stringify({ values:[['Luogo']] }) });
+  }
+  LS.set(flag, '6');
+}
 const BABY_COLOR     = { red:.31, green:.506, blue:.651 };
 const DIAP = {
   pipi:     { label:'Pipì',         ico:'💧' },
@@ -2204,7 +2246,10 @@ function babyAge(atIso) {
 function isAuthErr(e) { return /^HTTP 401|invalid authentication|credentials/i.test(e.message); }
 
 async function ensureDiapSheet()   { S.diapGid   = await ensureTab(DIAP_SHEET,   DIAP_HEADERS,   'ms_dgid', BABY_COLOR); }
-async function ensureGrowthSheet() { S.growthGid = await ensureTab(GROWTH_SHEET, GROWTH_HEADERS, 'ms_ggid', BABY_COLOR); }
+async function ensureGrowthSheet() {
+  S.growthGid = await ensureTab(GROWTH_SHEET, GROWTH_HEADERS, 'ms_ggid', BABY_COLOR);
+  await migrateGrowthSheet();
+}
 
 // Carica i dati del bimbo (se la sezione è attiva). Gli errori non bloccano l'app.
 async function loadBaby() {
@@ -2427,42 +2472,52 @@ function buildDiapChart() {
 
 // ── CRESCITA: dati ──────────────────────────────────────────────
 async function loadGrowth() {
-  const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${GROWTH_SHEET}!A2:E5000`);
+  const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${GROWTH_SHEET}!A2:F5000`);
   S.growth = (r.values || [])
-    .filter(x => x[0] && x[4] && (x[1] || x[2]))
+    // riga scritta da una versione precedente dell'app (ID in colonna E, senza Luogo)
+    .map(x => (!x[5] && /^r[a-z0-9]{6,}$/.test(x[4] || '') && !parsePlace(x[4])) ? [x[0], x[1], x[2], x[3], '', x[4]] : x)
+    .filter(x => x[0] && x[5] && (x[1] || x[2]))
     .map(x => ({
-      id: x[4], date: x[0],
+      id: x[5], date: parseIsoDate(x[0]) || x[0],
       peso:    x[1] ? (parseNum(x[1]) || null) : null,
       altezza: x[2] ? (parseNum(x[2]) || null) : null,
       note: x[3] || '',
+      luogo: parsePlace(x[4]),
     }))
     .sort((a,b) => a.date.localeCompare(b.date));
 }
 
-async function saveGrowth() {
-  if (S.saving) return;
-  const date    = document.getElementById('g-date')?.value;
-  const pesoRaw = document.getElementById('g-peso')?.value?.trim();
-  const altRaw  = document.getElementById('g-alt')?.value?.trim();
-  const note    = document.getElementById('g-note')?.value?.trim() || '';
-
-  if (!date) { toast('Inserisci la data','err'); return; }
+// Legge e valida i campi del form (prefisso 'g' = nuova misurazione, 'ge' = modifica). null se non validi.
+function readGrowthForm(prefix) {
+  const v = id => document.getElementById(`${prefix}-${id}`)?.value?.trim() || '';
+  const date = v('date'), pesoRaw = v('peso'), altRaw = v('alt'), note = v('note'), luogo = pickedPlace(prefix);
+  if (!date) { toast('Inserisci la data','err'); return null; }
+  if (date > localDate(Date.now())) { toast('La data è nel futuro','err'); return null; }
   let peso = pesoRaw ? parseNum(pesoRaw) : null;
-  if (pesoRaw && (isNaN(peso) || peso <= 0)) { toast('Peso non valido','err'); return; }
+  if (pesoRaw && (isNaN(peso) || peso <= 0)) { toast('Peso non valido','err'); return null; }
   if (peso != null && peso > 100) peso = Math.round(peso) / 1000;   // inserito in grammi (es. 3450)
   const alt = altRaw ? parseNum(altRaw) : null;
-  if (altRaw && (isNaN(alt) || alt <= 0)) { toast('Altezza non valida','err'); return; }
-  if (peso == null && alt == null) { toast('Inserisci almeno peso o altezza','err'); return; }
+  if (altRaw && (isNaN(alt) || alt <= 0)) { toast('Altezza non valida','err'); return null; }
+  if (peso == null && alt == null) { toast('Inserisci almeno peso o altezza','err'); return null; }
+  if (!luogo) { toast('Indica dove è stata fatta la misurazione','err'); return null; }
+  return { date, peso, altezza:alt, note, luogo };
+}
+
+async function saveGrowth() {
+  if (S.saving) return;
+  const f = readGrowthForm('g');
+  if (!f) return;
+  const peso = f.peso;
 
   S.saving = true;
   const btn = document.getElementById('g-save');
   if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span>'; }
   try {
     if (S.growthGid == null) await ensureGrowthSheet();
-    const e = { id:newRowId(), date, peso, altezza:alt, note };
+    const e = { id:newRowId(), ...f };
     await gFetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${GROWTH_SHEET}!A:E:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
-      { method:'POST', body: JSON.stringify({ values:[[date, peso ?? '', alt ?? '', note, e.id]] }) }
+      `https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${GROWTH_SHEET}!A:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      { method:'POST', body: JSON.stringify({ values:[growthRow(e)] }) }
     );
     S.growth.push(e);
     S.growth.sort((a,b) => a.date.localeCompare(b.date));
@@ -2483,10 +2538,71 @@ function askDeleteGrowth(id) {
   toast('Eliminazione…');
   (async () => {
     if (S.growthGid == null) await ensureGrowthSheet();
-    await deleteRowById(GROWTH_SHEET, S.growthGid, 'E', id);
+    await deleteRowById(GROWTH_SHEET, S.growthGid, 'F', id);
   })()
     .then(() => { S.growth = S.growth.filter(x => x.id !== id); toast('Eliminata','ok'); if (S.screen==='growth') renderGrowth(); })
     .catch(e => toast('Errore: ' + e.message, 'err'));
+}
+
+// ── Modifica di una misurazione già registrata ──
+let editGrowthId = null;
+function editGrowth(id) {
+  const r = S.growth.find(x => x.id === id);
+  if (!r) return;
+  editGrowthId = id;
+  document.getElementById('em-card').innerHTML = `
+    <div class="em-title">✏️ Modifica misurazione</div>
+    <div class="field">
+      <label class="f-label">Data</label>
+      <input type="date" class="f-input" id="ge-date" value="${esc(r.date)}" max="${localDate(Date.now())}">
+    </div>
+    <div style="display:flex;gap:10px">
+      <div class="field" style="flex:1">
+        <label class="f-label">Peso (kg)</label>
+        <input type="text" inputmode="decimal" class="f-input" id="ge-peso" value="${r.peso != null ? fmtKg(r.peso) : ''}" placeholder="es. 3,45">
+      </div>
+      <div class="field" style="flex:1">
+        <label class="f-label">Altezza (cm)</label>
+        <input type="text" inputmode="decimal" class="f-input" id="ge-alt" value="${r.altezza != null ? String(r.altezza).replace('.', ',') : ''}" placeholder="es. 52">
+      </div>
+    </div>
+    <div class="field">
+      <label class="f-label">Dove</label>
+      ${placeButtons('ge', r.luogo)}
+    </div>
+    <div class="field">
+      <label class="f-label">Note (opzionale)</label>
+      <input type="text" class="f-input" id="ge-note" maxlength="200" value="${esc(r.note || '')}">
+    </div>
+    <button class="btn btn-primary" id="ge-save" onclick="saveEditGrowth()">Salva modifiche</button>
+    <button class="btn btn-ghost" onclick="closeEditModal()">Annulla</button>`;
+  document.getElementById('edit-modal').classList.add('show');
+}
+async function saveEditGrowth() {
+  const old = S.growth.find(x => x.id === editGrowthId);
+  if (!old) { closeEditModal(); return; }
+  const f = readGrowthForm('ge');
+  if (!f) return;
+  const e = { ...old, ...f };
+  const btn = document.getElementById('ge-save');
+  btn.disabled = true; btn.textContent = 'Salvataggio…';
+  try {
+    if (S.growthGid == null) await ensureGrowthSheet();
+    if (!await updateRowById(GROWTH_SHEET, 'F', e.id, growthRow(e))) {
+      S.growth = S.growth.filter(x => x.id !== e.id);
+      closeEditModal();
+      toast('La misurazione non esiste più nel foglio', 'err');
+      if (S.screen === 'growth') renderGrowth();
+      return;
+    }
+    S.growth = S.growth.map(x => x.id === e.id ? e : x).sort((a,b) => a.date.localeCompare(b.date));
+    closeEditModal();
+    toast('Misurazione aggiornata', 'ok');
+    if (S.screen === 'growth') renderGrowth();
+  } catch(err) {
+    toast('Errore: ' + err.message, 'err');
+    btn.disabled = false; btn.textContent = 'Salva modifiche';
+  }
 }
 
 // ── SCREEN: Crescita ────────────────────────────────────────────
@@ -2535,7 +2651,7 @@ function renderGrowth() {
       r.altezza != null ? `<span style="color:var(--sage-dk)">${fmtNum(r.altezza)} cm</span>` : '',
     ].filter(Boolean).join(' &nbsp;·&nbsp; ');
     const a = babyAge(r.date);
-    const sub = [a, r.note ? '📝 ' + esc(r.note) : ''].filter(Boolean).join(' · ');
+    const sub = [placeHtml(r.luogo), a, r.note ? '📝 ' + esc(r.note) : ''].filter(Boolean).join(' · ');
     return `
       <div class="h-item">
         <div class="date-sq ${i===0?'first':''}">
@@ -2546,6 +2662,7 @@ function renderGrowth() {
           <div style="font-size:14px;font-weight:700;color:var(--ink)">${parts}</div>
           ${sub ? `<div style="font-size:11px;color:var(--muted);margin-top:2px">${sub}</div>` : ''}
         </div>
+        <button class="edit-btn" onclick="editGrowth('${esc(r.id)}')" aria-label="Modifica">✏️</button>
         <button class="del-btn" onclick="askDeleteGrowth('${esc(r.id)}')">🗑</button>
       </div>`;
   }).join('');
@@ -2579,8 +2696,12 @@ function renderGrowth() {
         </div>
       </div>
       <div class="field">
+        <label class="f-label">Dove</label>
+        ${placeButtons('g', '')}
+      </div>
+      <div class="field">
         <label class="f-label">Note (opzionale)</label>
-        <input type="text" class="f-input" id="g-note" placeholder="es. visita pediatra">
+        <input type="text" class="f-input" id="g-note" placeholder="es. controllo dei 3 mesi">
       </div>
       <div style="font-size:11px;color:var(--muted);margin:-4px 0 12px">Basta anche un solo valore. Il peso si può scrivere anche in grammi (es. 3450).</div>
       <button class="btn btn-primary" id="g-save" onclick="saveGrowth()">Salva su Google Sheets</button>

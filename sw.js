@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v15'; // v15: schermo sempre acceso durante una poppata in corso (dopo v14: note per ostetrica/pediatra)
+const CACHE_NAME = 'mammasalute-v16'; // v16: schermo sempre acceso durante una poppata in corso (dopo v15: crescita bimbo modificabile e con luogo)
 const STATIC_ASSETS = [
   './',
   'index.html',
