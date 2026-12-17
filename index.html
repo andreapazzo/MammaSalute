@@ -458,6 +458,9 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 .fs-ttl { font-size:11px; font-weight:800; color:var(--mauve-dk); text-transform:uppercase; letter-spacing:.4px; margin-bottom:4px; }
 .fs-row { font-size:13px; color:var(--ink); line-height:1.55; }
 .fs-notes { margin-top:6px; padding-top:6px; border-top:1px dashed var(--border); font-size:12px; color:var(--muted); line-height:1.5; }
+.fs-ai-st { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); font-style:italic; }
+.fs-ai-err { color:#B3412E; font-style:normal; }
+.fs-spin { width:14px; height:14px; border-width:2px; border-color:var(--border); border-top-color:var(--mauve-dk); flex-shrink:0; }
 .fs-ai { font-size:13px; color:var(--ink); line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
 .day-hdr { font-size:12px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; margin:14px 0 8px; }
 </style>
@@ -3293,15 +3296,19 @@ async function saveAiToSheet(k, h, txt) {
 }
 // Blocco "Sintesi" del riepilogo: dal foglio o dalla cache locale; altrimenti (con la chiave) la chiede a
 // Gemini e la inserisce nel segnaposto vuoto quando arriva. Finché non c'è una sintesi non si vede nulla.
-function aiHtml(txt) { return `<div style="font-weight:700;margin-bottom:2px">✨ Sintesi delle note</div><div class="fs-ai">${esc(txt)}</div>`; }
+const AI_TTL = '<div style="font-weight:700;margin-bottom:2px">✨ Sintesi delle note</div>';
+function aiHtml(txt)  { return `${AI_TTL}<div class="fs-ai">${esc(txt)}</div>`; }
+function aiBusyHtml() { return `${AI_TTL}<div class="fs-ai-st"><span class="spin fs-spin"></span>Elaborazione in corso…</div>`; }
+function aiErrHtml(m) { return `${AI_TTL}<div class="fs-ai-st fs-ai-err">⚠️ Sintesi non disponibile: ${esc(m)}</div>`; }
 function feedAiBlock(k, items) {
   const { prompt, h } = feedAiPrompt(k, items), local = aiCache()[h], cached = (S.aiSheet || {})[h] || local;
   if (!cached && !geminiKey()) return '';
   if (local && !(S.aiSheet || {})[h]) setTimeout(() => saveAiToSheet(k, h, local), 0);   // generata offline o prima di questa versione
   if (cached) return `<div class="fs-notes">${aiHtml(cached)}</div>`;
   const fail = aiFailed[h];   // dopo un errore (offline, limite raggiunto…) riprova al più ogni 2 minuti
-  if (!fail || Date.now() - fail.at > 120000) setTimeout(() => requestFeedAi(k, h, prompt), 0);
-  return `<div id="ai-${h}"></div>`;
+  if (fail && Date.now() - fail.at <= 120000 && !aiPending.has(h)) return `<div class="fs-notes" id="ai-${h}">${aiErrHtml(fail.msg)}</div>`;
+  setTimeout(() => requestFeedAi(k, h, prompt), 0);
+  return `<div class="fs-notes" id="ai-${h}">${aiBusyHtml()}</div>`;
 }
 async function requestFeedAi(k, h, prompt) {
   if (aiPending.has(h) || aiCache()[h] || (S.aiSheet || {})[h]) return;
@@ -3312,10 +3319,12 @@ async function requestFeedAi(k, h, prompt) {
     saveAiToSheet(k, h, txt);
     delete aiFailed[h];
     const el = document.getElementById(`ai-${h}`);
-    if (el) { el.className = 'fs-notes'; el.innerHTML = aiHtml(txt); }
+    if (el) el.innerHTML = aiHtml(txt);
   } catch(e) {
-    console.warn('Sintesi Gemini non disponibile:', e.message);
-    aiFailed[h] = { at: Date.now() };
+    const msg = navigator.onLine === false ? 'sei offline' : e.message;
+    aiFailed[h] = { at: Date.now(), msg };
+    const el = document.getElementById(`ai-${h}`);
+    if (el) el.innerHTML = aiErrHtml(msg);
   } finally {
     aiPending.delete(h);
   }
