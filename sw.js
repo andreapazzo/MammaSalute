@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v17'; // v17: barra unica "Sessione scaduta" e coda offline anche per rilevamenti e crescita (dopo v16: schermo acceso durante la poppata)
+const CACHE_NAME = 'mammasalute-v18'; // v18: nessun limite di lunghezza sulle note (dopo v17: barra unica "Sessione scaduta" e coda offline anche per rilevamenti e crescita)
 const STATIC_ASSETS = [
   './',
   'index.html',
