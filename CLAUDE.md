@@ -116,8 +116,12 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
 - **Bimbo: Pannolini** — tab `Pannolini` (`DIAP_HEADERS`: `Data, Ora, Tipo, Note, ID`; Tipo is `Pipì`, `Cacca`
   or `Pipì + Cacca`, parsed back by `parseTipo`). One tap = one entry; same offline-queue pattern as contractions
   (`ms_diap_queue`, `flushDiapQueue()`, gid cached in `ms_dgid`).
-- **Bimbo: Crescita** — tab `Crescita` (`GROWTH_HEADERS`: `Data, Peso (kg), Altezza (cm), Note, ID`, gid in
-  `ms_ggid`), saved directly like Rilevamenti. The first entry of `NAV.bimbo` (`BABY_HOME`, Poppate) is the
+- **Bimbo: Crescita** — tab `Crescita` (`GROWTH_HEADERS`: `Data, Peso (kg), Altezza (cm), Note, Luogo, ID`, gid in
+  `ms_ggid`), saved directly like Rilevamenti. `Luogo` is mandatory on new/edited entries (`GROWTH_PLACES`:
+  ospedale/consultorio/pediatra/casa, the sheet stores the label, `parsePlace` reads it back; picker `placeButtons`).
+  Tabs from before the `Luogo` column get it inserted before ID by `migrateGrowthSheet()` (run by `ensureGrowthSheet`,
+  done-flag `ms_growth_cols:<sid>`); `loadGrowth()` also tolerates rows appended by older app versions (ID in col E).
+  ✏️ opens `editGrowth()` in `#edit-modal` (`saveEditGrowth()` → `updateRowById`); `readGrowthForm(prefix)` validates both forms. The first entry of `NAV.bimbo` (`BABY_HOME`, Poppate) is the
   baby section's landing screen. Weight input > 100 is treated as grams. Baby tabs are created/loaded
   by `loadBaby()` only when the section is enabled; its errors never block the app.
 - **API access** — `gFetch()` is the sole fetch wrapper: attaches the bearer token, and on a 401 clears
