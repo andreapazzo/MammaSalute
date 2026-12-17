@@ -2521,7 +2521,7 @@ function renderDiapers() {
       <button class="diap-btn entrambi" onclick="addDiaper('entrambi')"><span class="di">💧💩</span><span class="dl">Entrambi</span></button>
     </div>
     <div class="diap-time">🕒 Orario <input type="time" id="d-time"> <span>vuoto = adesso</span></div>
-    <input type="text" class="f-input" id="d-note" maxlength="200" placeholder="📝 Note (facoltative) — scrivile prima di toccare il pulsante" style="margin-bottom:10px">
+    <input type="text" class="f-input" id="d-note" placeholder="📝 Note (facoltative) — scrivile prima di toccare il pulsante" style="margin-bottom:10px">
     <div class="contr-sync" id="diap-sync"></div>
 
     ${S.diap.length ? `
@@ -2698,7 +2698,7 @@ function editGrowth(id) {
     </div>
     <div class="field">
       <label class="f-label">Note (opzionale)</label>
-      <input type="text" class="f-input" id="ge-note" maxlength="200" value="${esc(r.note || '')}">
+      <input type="text" class="f-input" id="ge-note" value="${esc(r.note || '')}">
     </div>
     <button class="btn btn-primary" id="ge-save" onclick="saveEditGrowth()">Salva modifiche</button>
     <button class="btn btn-ghost" onclick="closeEditModal()">Annulla</button>`;
@@ -3304,7 +3304,7 @@ function renderFeeds() {
       <div class="ft-time" id="ft-time">${fmtClock(feedElapsed(act, now))}</div>
       <div class="ft-sub">iniziata alle ${localTime(act.start).slice(0,5)}${act.pauseAt ? ` · in pausa dalle ${localTime(act.pauseAt).slice(0,5)}` : ''}${act.paused ? ` · pause: ${fmtClock(act.paused + (act.pauseAt ? now - act.pauseAt : 0))}` : ''}</div>
       <div class="ft-warn" id="ft-warn" style="display:${feedElapsed(act, now) > FEED_TIMER_WARN * 60000 ? 'block' : 'none'}">⚠️ Timer attivo da molto: ti sei dimenticata di fermarlo?</div>
-      <input type="text" class="f-input" id="ft-note" maxlength="200" placeholder="Note (facoltative)" style="margin-bottom:12px" value="${esc(act.note || '')}" oninput="feedNoteInput(this.value)">
+      <input type="text" class="f-input" id="ft-note" placeholder="Note (facoltative)" style="margin-bottom:12px" value="${esc(act.note || '')}" oninput="feedNoteInput(this.value)">
       <div class="ft-row" style="margin-top:0">
         <button class="btn ${act.pauseAt ? 'btn-primary' : 'btn-ghost'}" onclick="toggleFeedPause()">${act.pauseAt ? '▶ Riprendi' : '⏸ Pausa'}</button>
         <button class="btn ${act.pauseAt ? 'btn-ghost' : 'btn-primary'}" onclick="stopFeedTimer()">■ Fine poppata</button>
@@ -3339,7 +3339,7 @@ function renderFeeds() {
       </div>
       <div style="grid-column:1/-1">
         <label class="f-label">Note (facoltative)</label>
-        <input type="text" class="f-input" id="f-note" maxlength="200" placeholder="es. rigurgito, si è addormentata…">
+        <input type="text" class="f-input" id="f-note" placeholder="es. rigurgito, si è addormentata…">
       </div>
     </div>
     <div id="f-hint" style="font-size:11px;color:var(--muted);margin:-4px 0 12px;text-align:center">${feedHint(sel)}</div>
@@ -3411,7 +3411,7 @@ function editFeed(id) {
       </div>
       <div style="grid-column:1/-1">
         <label class="f-label">Note</label>
-        <input type="text" class="f-input" id="fe-note" maxlength="200" value="${esc(f.note || '')}" placeholder="es. rigurgito, si è addormentata…">
+        <input type="text" class="f-input" id="fe-note" value="${esc(f.note || '')}" placeholder="es. rigurgito, si è addormentata…">
       </div>
     </div>
     <div class="em-hint">Cambiando inizio o durata si aggiorna la fine (e viceversa)</div>
@@ -3700,7 +3700,6 @@ async function saveNoteOrder(changed, sid) {
 function addNote() {
   const el = document.getElementById('n-text'), testo = (el?.value || '').trim();
   if (!testo) { toast('Scrivi il testo della nota', 'err'); el?.focus(); return; }
-  if (testo.length > 2000) { toast('Nota troppo lunga (max 2000 caratteri)', 'err'); return; }
   const top = S.notes.reduce((m, n) => Math.max(m, n.ord ?? 0), 0);
   qtAdd(QT.note, { id:newRowId(), ts:Date.now(), testo, evasa:'', ord: top ? top + 1 : null });   // in cima all'elenco
   toast('📝 Nota salvata', 'ok');
@@ -3758,7 +3757,7 @@ function renderNotes() {
 
     <div class="card" style="margin-bottom:14px">
       <label class="f-label">Nuova nota</label>
-      <textarea class="f-input" id="n-text" rows="3" maxlength="2000" placeholder="es. Chiedere se è normale che rigurgiti dopo ogni poppata…" style="resize:vertical;margin-bottom:10px"></textarea>
+      <textarea class="f-input" id="n-text" rows="3" placeholder="es. Chiedere se è normale che rigurgiti dopo ogni poppata…" style="resize:vertical;margin-bottom:10px"></textarea>
       <button class="btn btn-primary" onclick="addNote()">＋ Aggiungi nota</button>
     </div>
     <div class="contr-sync" id="note-sync"></div>
@@ -3822,7 +3821,7 @@ function editNote(id) {
     <div class="em-title">✏️ Modifica nota</div>
     <div class="em-hint">Scritta il ${fmtNoteTs(n.ts)}</div>
     <label class="f-label">Nota</label>
-    <textarea class="f-input" id="ne-text" rows="5" maxlength="2000" style="resize:vertical;margin-bottom:12px">${esc(n.testo)}</textarea>
+    <textarea class="f-input" id="ne-text" rows="5" style="resize:vertical;margin-bottom:12px">${esc(n.testo)}</textarea>
     <button class="btn btn-primary" id="ne-save" onclick="saveEditNote()">Salva modifiche</button>
     <button class="btn btn-ghost" onclick="closeEditModal()">Annulla</button>`;
   document.getElementById('edit-modal').classList.add('show');
