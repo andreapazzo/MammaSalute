@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v16'; // v16: schermo sempre acceso durante una poppata in corso (dopo v15: crescita bimbo modificabile e con luogo)
+const CACHE_NAME = 'mammasalute-v17'; // v17: barra unica "Sessione scaduta" e coda offline anche per rilevamenti e crescita (dopo v16: schermo acceso durante la poppata)
 const STATIC_ASSETS = [
   './',
   'index.html',

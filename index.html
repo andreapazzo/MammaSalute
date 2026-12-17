@@ -244,7 +244,20 @@ body {
 #edit-modal .em-title { font-size: 17px; font-weight: 800; margin-bottom: 14px; text-align: center; }
 #edit-modal .em-hint  { font-size: 11px; color: var(--muted); text-align: center; margin: -4px 0 12px; }
 #edit-modal .btn-ghost { width: 100%; margin-top: 8px; background: none; color: var(--muted); }
-#sync-badge.warn { background: #D94F4F18; color: var(--danger); cursor: pointer; }
+/* ── Barra "Sessione scaduta" (sotto l'app bar, uguale su tutte le schermate) ── */
+#reauth-bar {
+  display: none; flex-shrink: 0; align-items: center; gap: 10px;
+  margin: 0 16px 8px; padding: 9px 10px 9px 12px; border-radius: 14px;
+  background: #D94F4F14; border: 1px solid #D94F4F40; color: var(--danger);
+  font-size: 12px; line-height: 1.35;
+}
+#reauth-bar.show { display: flex; }
+#reauth-bar .rb-txt { flex: 1; min-width: 0; }
+#reauth-bar .rb-txt b { font-weight: 800; }
+#reauth-bar button {
+  flex-shrink: 0; border: none; border-radius: 10px; padding: 7px 12px; cursor: pointer;
+  background: var(--danger); color: #fff; font-size: 12px; font-weight: 800; font-family: inherit;
+}
 
 /* ── Spinner ────────────────────────────────────────────────── */
 .spin { width:20px; height:20px; border:2.5px solid rgba(255,255,255,.3); border-top-color:#fff; border-radius:50%; animation:rot .6s linear infinite; }
@@ -314,6 +327,7 @@ body {
 @keyframes pulse { 50% { transform:scale(1.04); } }
 .contr-sync { display:flex; align-items:center; justify-content:center; gap:8px; font-size:12px; color:var(--muted); margin-bottom:14px; flex-wrap:wrap; text-align:center; }
 .contr-sync button { background:var(--input); border:1px solid var(--border); border-radius:10px; padding:5px 10px; font-size:12px; font-weight:700; color:var(--mauve-dk); cursor:pointer; font-family:inherit; }
+.contr-sync:empty { display:none; }
 
 /* ── Modalità bimbo: palette azzurra al posto del malva ─────── */
 body.baby { --mauve:#9EC5DE; --mauve-dk:#4F81A6; }
@@ -332,7 +346,7 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 .gear-btn.busy span { display:inline-block; animation:rot .8s linear infinite; }
 .gear-btn:disabled { cursor:default; opacity:.7; }
 @media (max-width:400px) { #sync-txt { display:none; } .logo { font-size:17px; } }
-@media (max-width:430px) { #sync-badge:not(.warn) { display:none !important; } .bar-right { gap:6px; } }
+@media (max-width:430px) { #sync-badge { display:none !important; } .bar-right { gap:6px; } }
 
 /* ── Switch impostazioni ────────────────────────────────────── */
 .set-row { display:flex; align-items:center; gap:14px; }
@@ -461,6 +475,12 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
     </div>
   </div>
 
+  <!-- Sessione Google scaduta: unico punto per ricollegarsi, su ogni schermata -->
+  <div id="reauth-bar" role="alert">
+    <span>⚠️</span><span class="rb-txt" id="rb-txt"></span>
+    <button onclick="reauthNow()">Ricollegati</button>
+  </div>
+
   <!-- Install banner (shown when PWA installable) -->
   <div id="install-banner">
     <div class="ib-icon">📲</div>
@@ -566,7 +586,7 @@ function rememberSheet(id, title, trash) {
 }
 function sheetTitle(id = S.sheetId) { return sheetList().find(x => x.id === id)?.title || FILE_NAME; }
 
-const QUEUE_KEYS = ['ms_contr_queue', 'ms_diap_queue', 'ms_feed_queue', 'ms_med_queue', 'ms_note_queue'];
+const QUEUE_KEYS = ['ms_entry_queue', 'ms_growth_queue', 'ms_contr_queue', 'ms_diap_queue', 'ms_feed_queue', 'ms_med_queue', 'ms_note_queue'];
 function pendingCount(sid) {
   return QUEUE_KEYS.reduce((n, k) => { try { return n + (JSON.parse(LS.get(sk(k, sid)) || '[]').length || 0); } catch(e) { return n; } }, 0);
 }
@@ -649,6 +669,7 @@ function updateChrome() {
   document.getElementById('mode-bimbo').className = S.mode === 'bimbo' ? 'on' : '';
   document.getElementById('gear-btn').style.display = S.chrome ? 'flex' : 'none';
   document.getElementById('reload-btn').style.display = S.chrome ? 'flex' : 'none';
+  updateReauthUI();
 }
 
 // 🔄 Rilegge dal foglio i dati inseriti da altri dispositivi (es. papà), senza riavviare l'app.
@@ -665,7 +686,7 @@ async function reloadData(auto = false) {
   reloading = true;
   btn.disabled = true; btn.classList.add('busy');
   try {
-    await Promise.allSettled([flushContrQueue(), flushBabyQueues(), flushPrefs()]);
+    await Promise.allSettled([flushEntryQueue(), flushContrQueue(), flushBabyQueues(), flushPrefs()]);
     if (S.sheetId !== sid) return;
     await loadData();
     await loadPrefs();
@@ -767,33 +788,51 @@ function esc(s) {
 }
 
 function showNav(v) { document.getElementById('bottomnav').style.display = v?'block':'none'; }
-function showSyncBadge(v) { document.getElementById('sync-badge').style.display = v?'flex':'none'; updateSyncBadge(); }
+function showSyncBadge(v) { document.getElementById('sync-badge').style.display = v?'flex':'none'; updateReauthUI(); }
 
 // ── Invito a ricollegarsi ───────────────────────────────────────
 // Il token Google (flusso implicito) scade dopo ~1h e non si rinnova senza un tap
 // (serve un gesto dell'utente per il popup di Google). Finché non ci si ricollega,
-// i dati in coda restano solo sul telefono: lo segnaliamo nel badge in alto e con
-// un popup al rientro dal background e periodicamente.
+// i dati in coda restano solo sul telefono: lo segnaliamo con la barra #reauth-bar
+// sotto l'app bar (uguale su tutte le schermate) e con un popup al rientro dal
+// background e periodicamente. Le righe di stato delle schermate mostrano solo la coda.
 const REAUTH_RESUME_GAP = 60 * 1000;        // al rientro: non riproporlo se chiuso da meno di 1 min
 const REAUTH_EVERY      = 15 * 60 * 1000;   // durante l'uso: al massimo ogni 15 min
 let reauthDismissedAt = 0;
 
 function needsReauth() { return !!(S.chrome && S.user && !tokenValid()); }
 
-function updateSyncBadge() {
-  const b = document.getElementById('sync-badge'), t = document.getElementById('sync-txt');
-  if (!b || !t) return;
+// Unico punto che aggiorna barra, badge e righe di stato delle code
+function updateReauthUI() {
   const warn = needsReauth();
-  b.classList.toggle('warn', warn);
-  b.firstElementChild.textContent = warn ? '⚠️' : '📊';
-  t.textContent = warn ? 'Ricollega' : 'Sheets ✓';
-  b.onclick = warn ? reauthNow : null;
-  b.title = warn ? 'Sessione Google scaduta: tocca per ricollegarti' : '';
+  const bar = document.getElementById('reauth-bar');
+  if (bar) {
+    if (warn) {
+      const n = pendingCount(S.sheetId);
+      document.getElementById('rb-txt').innerHTML = n
+        ? `Sessione Google scaduta · <b>${n} ${n > 1 ? 'dati' : 'dato'} solo sul telefono</b>`
+        : 'Sessione Google scaduta: ricollegati per salvare sul foglio';
+    }
+    bar.classList.toggle('show', warn);
+  }
+  updateContrSync();
+  updateDiapSync();
+  updateEntrySync();
+  updateGrowthSync();
+  Object.values(QT).forEach(qtUpdateSync);
+}
+
+// Controllo puntuale alla scadenza del token (oltre a quello periodico)
+let expiryTimer = null;
+function scheduleExpiryCheck() {
+  clearTimeout(expiryTimer);
+  const exp = Number(LS.get('ms_tok_exp') || 0) - 60000;   // stesso margine di tokenValid()
+  if (exp > Date.now()) expiryTimer = setTimeout(() => maybePromptReauth('timer'), Math.min(exp - Date.now() + 1000, 2147483000));
 }
 
 // reason: 'resume' (app riaperta) | 'timer' (controllo periodico) | 'now' (subito)
 function maybePromptReauth(reason) {
-  updateSyncBadge();
+  updateReauthUI();
   const m = document.getElementById('reauth-modal');
   if (!needsReauth()) { m.classList.remove('show'); return; }
   if (m.classList.contains('show') || document.visibilityState !== 'visible') return;
@@ -833,6 +872,7 @@ function saveToken(tok, expiresIn) {
   S.token = tok;
   LS.set('ms_tok', tok);
   LS.set('ms_tok_exp', String(Date.now() + (Number(expiresIn) || 3600) * 1000));
+  scheduleExpiryCheck();
 }
 
 function clearToken() {
@@ -856,6 +896,7 @@ function startAuth() {
 
   if (tokenValid()) {
     S.token = LS.get('ms_tok');
+    scheduleExpiryCheck();
     afterAuth();
     return;
   }
@@ -933,7 +974,7 @@ async function gFetch(url, opts={}) {
     // Manteniamo utente e foglio per permettere il rientro con un tap.
     // quiet401: salvataggi in background (contrazioni) — niente redirect, il dato resta in coda.
     if (res.status === 401) {
-      if (opts.quiet401) { clearToken(); updateSyncBadge(); setTimeout(() => maybePromptReauth('now'), 0); }
+      if (opts.quiet401) { clearToken(); updateReauthUI(); setTimeout(() => maybePromptReauth('now'), 0); }
       else setTimeout(sessionExpired, 0);
     }
     
@@ -1043,6 +1084,7 @@ async function afterAuth(forcedToken, retried) {
     else if (resumable.includes(S.screen)) { go(S.screen); }   // rientro dopo sessione scaduta
     else { go(S.mode === 'bimbo' ? BABY_HOME : 'home'); }
     lastReload = Date.now();
+    flushEntryQueue();
     flushContrQueue();
     flushBabyQueues();
     flushPrefs();
@@ -1205,6 +1247,10 @@ async function loadData() {
     })
     .sort((a,b) => a.date.localeCompare(b.date));
   if (needsBackfill) await backfillRowIds();
+  // Rilevamenti salvati sul telefono e non ancora arrivati sul foglio
+  const ids = new Set(S.data.map(r => r.rowId));
+  S.data = [...S.data, ...entryQueue().filter(e => !ids.has(e.rowId))]
+    .sort((a,b) => a.date.localeCompare(b.date));
 }
 
 // Assegna un ID univoco alle righe storiche che ne sono prive (dati salvati
@@ -1231,16 +1277,56 @@ function newRowId() {
   return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2,8);
 }
 
-async function appendEntry(e) {
-  const rowId = newRowId();
-  await gFetch(
-    `https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!A:H:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
-    { method:'POST', body:JSON.stringify({ values:[[e.date, e.settimana, e.peso??'', e.sistolica??'', e.diastolica??'', e.note, rowId, e.circonferenza??'']] }) }
-  );
-  return rowId;
+// Rilevamenti: come le altre schede, ogni nuovo rilevamento va prima in una coda locale
+// (per foglio) e poi viene inviato da flushEntryQueue(): con sessione scaduta o senza rete
+// il dato resta sul telefono e parte appena ci si ricollega.
+function entryQueue(sid = S.sheetId) { try { return JSON.parse(LS.get(sk('ms_entry_queue', sid)) || '[]'); } catch(e) { return []; } }
+function setEntryQueue(q, sid = S.sheetId) { LS.set(sk('ms_entry_queue', sid), JSON.stringify(q)); }
+function entryRow(e) { return [e.date, e.settimana, e.peso??'', e.sistolica??'', e.diastolica??'', e.note, e.rowId, e.circonferenza??'']; }
+let entryFlushing = false;
+
+function appendEntry(e) {
+  e.rowId = e.rowId || newRowId();
+  setEntryQueue([...entryQueue(), e]);   // prima in coda locale: non si perde mai
+  flushEntryQueue();
+  return e.rowId;
+}
+
+async function flushEntryQueue() {
+  const sid = S.sheetId, q = entryQueue(sid);
+  if (entryFlushing || !q.length || !sid || !S.token || !tokenValid()) { updateReauthUI(); return; }
+  entryFlushing = true;
+  updateEntrySync();
+  try {
+    await gFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/Rilevamenti!A:H:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+      { method:'POST', quiet401:true, body: JSON.stringify({ values: q.map(entryRow) }) }
+    );
+    const sent = new Set(q.map(e => e.rowId));
+    setEntryQueue(entryQueue(sid).filter(e => !sent.has(e.rowId)), sid);
+  } catch(e) {
+    console.warn('Sync rilevamenti fallita:', e.message);
+  } finally {
+    entryFlushing = false;
+    updateReauthUI();
+  }
+}
+
+// Riga di stato in Home: compare solo se ci sono rilevamenti non ancora inviati
+function updateEntrySync() {
+  const el = document.getElementById('entry-sync');
+  if (!el) return;
+  const n = entryQueue().length;
+  if (!n) { el.innerHTML = ''; return; }
+  if (entryFlushing) { el.innerHTML = `⏳ Salvataggio di ${n} rilevament${n>1?'i':'o'}…`; return; }
+  el.innerHTML = tokenValid()
+    ? `⏳ ${n} rilevament${n>1?'i':'o'} in attesa di salvataggio <button onclick="flushEntryQueue()">Riprova</button>`
+    : `⏳ ${n} rilevament${n>1?'i':'o'} solo sul telefono: ${n>1?'verranno inviati':'verrà inviato'} al foglio quando ti ricolleghi`;
 }
 
 async function deleteEntry(rowId) {
+  const q = entryQueue();
+  if (q.some(e => e.rowId === rowId)) { setEntryQueue(q.filter(e => e.rowId !== rowId)); return; }   // mai arrivato su Sheets
   const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/Rilevamenti!G:G`);
   const rows = r.values||[];
   const idx  = rows.findIndex((row,i) => i>0 && row[0]===rowId);
@@ -1272,6 +1358,7 @@ function go(screen) {
   const render = { home:renderHome, add:renderAdd, charts:renderCharts, contractions:renderContractions, history:renderHistory,
                    diapers:renderDiapers, growth:renderGrowth, feeds:renderFeeds, meds:renderMeds, notes:renderNotes, settings:renderSettings };
   (render[screen] || renderHome)();
+  updateReauthUI();
   document.getElementById('content').scrollTop = 0;
 }
 
@@ -1452,6 +1539,7 @@ function renderHome() {
     ${hero}
     ${stats}
     <button class="btn btn-primary" onclick="go('add')" style="margin-bottom:16px">+ Nuovo rilevamento</button>
+    <div class="contr-sync" id="entry-sync"></div>
     <div style="font-size:15px;font-weight:700;margin-bottom:10px">Ultimi rilevamenti</div>
     ${recent}
     <div class="divider"></div>
@@ -1577,11 +1665,12 @@ async function saveEntry() {
 
   try {
     const entry = { date, settimana: S.form.settimana, peso, sistolica:sist, diastolica:dias, circonferenza:circ, note };
-    entry.rowId = await appendEntry(entry);
+    S.saving = false;
+    appendEntry(entry);   // coda locale + invio in background
     S.data.push(entry);
     S.data.sort((a,b)=> a.date===b.date ? 0 : a.date.localeCompare(b.date));
     S.form = freshForm();
-    toast('✓ Salvato su Google Sheets!','ok');
+    toast(tokenValid() ? '✓ Salvato' : '✓ Salvato sul telefono', 'ok');
     showNav(true);
     go('home');
   } catch(e) {
@@ -1771,6 +1860,7 @@ function buildCircChart(labels, vals) {
 // ── SCREEN: History ─────────────────────────────────────────────
 function renderHistory() {
   const d = [...S.data].reverse();
+  const pending = new Set(entryQueue().map(e => e.rowId));
   if (!d.length) {
     html('content', `
       <div style="font-size:20px;font-weight:800;color:var(--ink);margin-bottom:18px">Storico</div>
@@ -1794,6 +1884,7 @@ function renderHistory() {
         <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;flex-wrap:wrap">
           <span style="font-size:11px;font-weight:600;color:var(--muted)">Sett. ${r.settimana}</span>
           ${i===0?'<span class="pill" style="background:#C2A4B820;color:var(--mauve-dk)">Ultimo</span>':''}
+          ${pending.has(r.rowId)?'<span style="font-size:11px;color:var(--muted)">⏳ da sincronizzare</span>':''}
         </div>
         <div style="font-size:14px;font-weight:700;color:var(--ink)">${parts||'<span style="color:var(--muted);font-weight:400">Nessun dato</span>'}</div>
         ${r.note?`<div style="font-size:11px;color:var(--muted);margin-top:2px">📝 ${r.note}</div>`:''}
@@ -1810,6 +1901,7 @@ function renderHistory() {
     <div class="alert info" style="margin-bottom:14px">
       📊 Dati sincronizzati con Google Sheets. Puoi aprire il file direttamente da Google Drive per esportare o condividere.
     </div>
+    <div class="contr-sync" id="entry-sync"></div>
     ${rows}
     <div style="height:10px"></div>`);
 }
@@ -1940,7 +2032,7 @@ async function loadContractions() {
 
 async function flushContrQueue() {
   const sid = S.sheetId, q = contrQueue(sid);
-  if (contrFlushing || !q.length || !sid || !S.token || !tokenValid()) { updateContrSync(); return; }
+  if (contrFlushing || !q.length || !sid || !S.token || !tokenValid()) { updateReauthUI(); return; }
   contrFlushing = true;
   updateContrSync();
   try {
@@ -2061,7 +2153,7 @@ function updateContrSync() {
   if (contrFlushing) { el.innerHTML = `⏳ Salvataggio di ${n} contrazion${n>1?'i':'e'}…`; return; }
   el.innerHTML = tokenValid()
     ? `⏳ ${n} in attesa di salvataggio <button onclick="flushContrQueue()">Riprova</button>`
-    : `⏳ ${n} salvat${n>1?'e':'a'} sul telefono, sessione scaduta <button onclick="signIn()">Riconnetti</button>`;
+    : `⏳ ${n} salvat${n>1?'e':'a'} sul telefono: ${n>1?'verranno inviate':'verrà inviata'} al foglio quando ti ricolleghi`;
 }
 
 // ── SCREEN: Contrazioni ─────────────────────────────────────────
@@ -2268,6 +2360,7 @@ async function loadBaby() {
   } catch(e) {
     console.warn('Foglio crescita non disponibile:', e.message);
     if (!isAuthErr(e)) { LS.del('ms_ggid'); S.growthGid = null; }
+    S.growth = mergeGrowthQueue(S.growth || []);
   }
   await qtLoad(QT.feed);   // Poppate, Medicine e Note: gestiscono da sé gli errori
   await qtLoad(QT.med);
@@ -2294,7 +2387,7 @@ async function loadDiapers() {
 
 async function flushDiapQueue() {
   const sid = S.sheetId, q = diapQueue(sid);
-  if (diapFlushing || !q.length || !sid || !S.token || !tokenValid()) { updateDiapSync(); return; }
+  if (diapFlushing || !q.length || !sid || !S.token || !tokenValid()) { updateReauthUI(); return; }
   diapFlushing = true;
   updateDiapSync();
   try {
@@ -2334,7 +2427,7 @@ function updateDiapSync() {
   if (diapFlushing) { el.innerHTML = `⏳ Salvataggio di ${n} camb${n>1?'i':'io'}…`; return; }
   el.innerHTML = tokenValid()
     ? `⏳ ${n} in attesa di salvataggio <button onclick="flushDiapQueue()">Riprova</button>`
-    : `⏳ ${n} salvat${n>1?'i':'o'} sul telefono, sessione scaduta <button onclick="signIn()">Riconnetti</button>`;
+    : `⏳ ${n} salvat${n>1?'i':'o'} sul telefono: ${n>1?'verranno inviati':'verrà inviato'} al foglio quando ti ricolleghi`;
 }
 
 // ── PANNOLINI: azioni ───────────────────────────────────────────
@@ -2471,6 +2564,49 @@ function buildDiapChart() {
 }
 
 // ── CRESCITA: dati ──────────────────────────────────────────────
+// Crescita: stessa coda locale delle altre schede (ms_growth_queue, per foglio)
+function growthQueue(sid = S.sheetId) { try { return JSON.parse(LS.get(sk('ms_growth_queue', sid)) || '[]'); } catch(e) { return []; } }
+function setGrowthQueue(q, sid = S.sheetId) { LS.set(sk('ms_growth_queue', sid), JSON.stringify(q)); }
+let growthFlushing = false;
+function mergeGrowthQueue(rows) {
+  const ids = new Set(rows.map(e => e.id));
+  return [...rows, ...growthQueue().filter(e => !ids.has(e.id))].sort((a,b) => a.date.localeCompare(b.date));
+}
+
+async function flushGrowthQueue() {
+  const sid = S.sheetId, q = growthQueue(sid);
+  if (growthFlushing || !q.length || !sid || !S.token || !tokenValid()) { updateReauthUI(); return; }
+  growthFlushing = true;
+  updateGrowthSync();
+  try {
+    if (S.growthGid == null) await ensureGrowthSheet();
+    if (S.sheetId !== sid) return;
+    await gFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${GROWTH_SHEET}!A:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      { method:'POST', quiet401:true, body: JSON.stringify({ values: q.map(growthRow) }) }
+    );
+    const sent = new Set(q.map(e => e.id));
+    setGrowthQueue(growthQueue(sid).filter(e => !sent.has(e.id)), sid);
+  } catch(e) {
+    console.warn('Sync crescita fallita:', e.message);
+    if (!isAuthErr(e)) { LS.del('ms_ggid'); S.growthGid = null; }
+  } finally {
+    growthFlushing = false;
+    updateReauthUI();
+  }
+}
+
+function updateGrowthSync() {
+  const el = document.getElementById('growth-sync');
+  if (!el) return;
+  const n = growthQueue().length;
+  if (!n) { el.innerHTML = '✓ Tutto salvato su Google Sheets'; return; }
+  if (growthFlushing) { el.innerHTML = `⏳ Salvataggio di ${n} misurazion${n>1?'i':'e'}…`; return; }
+  el.innerHTML = tokenValid()
+    ? `⏳ ${n} misurazion${n>1?'i':'e'} in attesa di salvataggio <button onclick="flushGrowthQueue()">Riprova</button>`
+    : `⏳ ${n} misurazion${n>1?'i':'e'} solo sul telefono: ${n>1?'verranno inviate':'verrà inviata'} al foglio quando ti ricolleghi`;
+}
+
 async function loadGrowth() {
   const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${GROWTH_SHEET}!A2:F5000`);
   S.growth = (r.values || [])
@@ -2485,6 +2621,7 @@ async function loadGrowth() {
       luogo: parsePlace(x[4]),
     }))
     .sort((a,b) => a.date.localeCompare(b.date));
+  S.growth = mergeGrowthQueue(S.growth);
 }
 
 // Legge e valida i campi del form (prefisso 'g' = nuova misurazione, 'ge' = modifica). null se non validi.
@@ -2509,27 +2646,14 @@ async function saveGrowth() {
   if (!f) return;
   const peso = f.peso;
 
-  S.saving = true;
-  const btn = document.getElementById('g-save');
-  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span>'; }
-  try {
-    if (S.growthGid == null) await ensureGrowthSheet();
-    const e = { id:newRowId(), ...f };
-    await gFetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${GROWTH_SHEET}!A:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
-      { method:'POST', body: JSON.stringify({ values:[growthRow(e)] }) }
-    );
-    S.growth.push(e);
-    S.growth.sort((a,b) => a.date.localeCompare(b.date));
-    S.growthTab = peso != null ? 'peso' : 'altezza';
-    toast('✓ Salvato su Google Sheets!','ok');
-    S.saving = false;
-    renderGrowth();
-  } catch(err) {
-    toast('Errore: ' + err.message, 'err');
-    if (btn) { btn.disabled = false; btn.innerHTML = 'Salva su Google Sheets'; }
-  }
-  S.saving = false;
+  const e = { id:newRowId(), ...f };
+  setGrowthQueue([...growthQueue(), e]);   // prima in coda locale: non si perde mai
+  S.growth.push(e);
+  S.growth.sort((a,b) => a.date.localeCompare(b.date));
+  S.growthTab = peso != null ? 'peso' : 'altezza';
+  toast(tokenValid() ? '✓ Salvato' : '✓ Salvato sul telefono', 'ok');
+  renderGrowth();
+  flushGrowthQueue();
 }
 
 function askDeleteGrowth(id) {
@@ -2537,6 +2661,8 @@ function askDeleteGrowth(id) {
   if (!r || !confirm(`Eliminare la misurazione del ${fmtDate(r.date)}?`)) return;
   toast('Eliminazione…');
   (async () => {
+    const q = growthQueue();
+    if (q.some(e => e.id === id)) { setGrowthQueue(q.filter(e => e.id !== id)); return; }   // mai arrivata su Sheets
     if (S.growthGid == null) await ensureGrowthSheet();
     await deleteRowById(GROWTH_SHEET, S.growthGid, 'F', id);
   })()
@@ -2584,6 +2710,16 @@ async function saveEditGrowth() {
   const f = readGrowthForm('ge');
   if (!f) return;
   const e = { ...old, ...f };
+  const q = growthQueue();
+  if (q.some(x => x.id === e.id)) {   // non ancora inviata: si modifica in coda
+    setGrowthQueue(q.map(x => x.id === e.id ? e : x));
+    S.growth = S.growth.map(x => x.id === e.id ? e : x).sort((a,b) => a.date.localeCompare(b.date));
+    closeEditModal();
+    toast('Misurazione aggiornata', 'ok');
+    if (S.screen === 'growth') renderGrowth();
+    flushGrowthQueue();
+    return;
+  }
   const btn = document.getElementById('ge-save');
   btn.disabled = true; btn.textContent = 'Salvataggio…';
   try {
@@ -2645,13 +2781,14 @@ function renderGrowth() {
       </div>`;
   };
 
+  const pending = new Set(growthQueue().map(e => e.id));
   const list = [...g].reverse().map((r,i) => {
     const parts = [
       r.peso != null ? fmtKg(r.peso) + ' kg' : '',
       r.altezza != null ? `<span style="color:var(--sage-dk)">${fmtNum(r.altezza)} cm</span>` : '',
     ].filter(Boolean).join(' &nbsp;·&nbsp; ');
     const a = babyAge(r.date);
-    const sub = [placeHtml(r.luogo), a, r.note ? '📝 ' + esc(r.note) : ''].filter(Boolean).join(' · ');
+    const sub = [placeHtml(r.luogo), a, r.note ? '📝 ' + esc(r.note) : '', pending.has(r.id) ? '⏳ da sincronizzare' : ''].filter(Boolean).join(' · ');
     return `
       <div class="h-item">
         <div class="date-sq ${i===0?'first':''}">
@@ -2706,6 +2843,7 @@ function renderGrowth() {
       <div style="font-size:11px;color:var(--muted);margin:-4px 0 12px">Basta anche un solo valore. Il peso si può scrivere anche in grammi (es. 3450).</div>
       <button class="btn btn-primary" id="g-save" onclick="saveGrowth()">Salva su Google Sheets</button>
     </div>
+    <div class="contr-sync" id="growth-sync"></div>
 
     ${g.length ? `
     <div class="tabs" id="g-tabs">
@@ -2722,6 +2860,7 @@ function renderGrowth() {
     <div style="height:10px"></div>`);
 
   buildGrowthChart(S.growthTab);
+  updateGrowthSync();
 }
 
 function switchGrowthTab(tab) {
@@ -2875,7 +3014,7 @@ async function qtLoad(c) {
 
 async function qtFlush(c) {
   const sid = S.sheetId, q = qtQueue(c, sid);
-  if (c.flushing || !q.length || !sid || !S.token || !tokenValid()) { qtUpdateSync(c); return; }
+  if (c.flushing || !q.length || !sid || !S.token || !tokenValid()) { updateReauthUI(); return; }
   c.flushing = true;
   qtUpdateSync(c);
   try {
@@ -2895,7 +3034,7 @@ async function qtFlush(c) {
     qtUpdateSync(c);
   }
 }
-function flushBabyQueues() { return Promise.allSettled([flushDiapQueue(), qtFlush(QT.feed), qtFlush(QT.med), qtFlush(QT.note)]); }
+function flushBabyQueues() { return Promise.allSettled([flushDiapQueue(), flushGrowthQueue(), qtFlush(QT.feed), qtFlush(QT.med), qtFlush(QT.note)]); }
 
 function qtAdd(c, e) {
   try { navigator.vibrate?.(40); } catch(err) {}
@@ -2946,7 +3085,7 @@ function qtUpdateSync(c) {
   if (c.flushing) { el.innerHTML = `⏳ Salvataggio di ${n} ${noun}…`; return; }
   el.innerHTML = tokenValid()
     ? `⏳ ${n} ${noun} in attesa di salvataggio <button onclick="qtFlush(QT.${c.name})">Riprova</button>`
-    : `⏳ ${n} ${noun} sul telefono, sessione scaduta <button onclick="signIn()">Riconnetti</button>`;
+    : `⏳ ${n} ${noun} solo sul telefono: ${n>1?'verranno inviate':'verrà inviata'} al foglio quando ti ricolleghi`;
 }
 
 // Lista degli ultimi `days` giorni raggruppata per giorno
@@ -3900,7 +4039,7 @@ function parseSheetId(v) {
 function switchBlocked() {
   if (contrActive()) return 'C’è una contrazione in corso: fermala prima di cambiare foglio';
   if (feedActive()) return 'C’è una poppata in corso: fermala prima di cambiare foglio';
-  if (contrFlushing || diapFlushing || QT.feed.flushing || QT.med.flushing || QT.note.flushing || prefsPushing)
+  if (entryFlushing || growthFlushing || contrFlushing || diapFlushing || QT.feed.flushing || QT.med.flushing || QT.note.flushing || prefsPushing)
     return 'Sincronizzazione in corso, riprova tra un attimo';
   if (!tokenValid()) return 'Sessione scaduta: riconnettiti prima di cambiare foglio';
   return null;
@@ -4152,7 +4291,7 @@ function setBabySex(v) {
   toast(v === 'F' ? '🩷 Sezione bimba in rosa' : '💙 Sezione bimbo in azzurro', 'ok');
 }
 
-window.addEventListener('online', () => { flushContrQueue(); flushBabyQueues(); flushPrefs(); });
+window.addEventListener('online', () => { flushEntryQueue(); flushContrQueue(); flushBabyQueues(); flushPrefs(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   maybePromptReauth('resume');

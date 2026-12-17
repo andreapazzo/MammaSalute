@@ -172,6 +172,8 @@ python3 -m http.server 8080
 - ✅ Ogni dato (peso, pressione, circonferenza) può essere raccolto singolarmente: non serve compilarli tutti insieme
 - ✅ Stepper per settimana di gestazione, proposta in automatico in base ai rilevamenti precedenti
 - ✅ Note opzionali per ogni rilevamento
+- ✅ Rilevamenti salvati prima sul telefono e inviati al foglio appena possibile: senza rete o con la sessione Google scaduta non si perde nulla
+- ✅ Con la sessione Google scaduta, una barra in alto (uguale in tutte le schermate) indica quanti dati sono solo sul telefono e permette di ricollegarsi con un tap
 - ✅ Grafici andamento peso, pressione e circonferenza, con confronto rispetto all'ultima rilevazione dello stesso dato
 - ✅ Linee di soglia ipertensione (140/90 mmHg)
 - ✅ Storico completo con eliminazione
@@ -180,7 +182,7 @@ python3 -m http.server 8080
   - 🍼 **Poppate** — seno sinistro, seno destro o biberon, con durata in minuti (seno) o ml (biberon) facoltativi; propone il seno opposto all'ultimo usato, timer con pausa/riprendi (le pause non contano nella durata), poppate già inserite modificabili (✏️: tipo, giorno, orario, durata/ml, note), conteggi del giorno e grafico ultimi 7 giorni. Salvate nel foglio `Poppate`, con coda locale offline
   - 💊 **Medicine** — medicine configurabili da Impostazioni (di default fermenti lattici, vitamina D, vitamina K): un tap registra la somministrazione con data e ora, con lo stato "data oggi / non ancora". Salvate nel foglio `Medicine`, con coda locale offline
   - 🧷 **Pannolini** — un tap per pipì, cacca o entrambi (anche con orario diverso da "adesso"), conteggi del giorno, tempo dall'ultimo cambio, grafico ultimi 7 giorni. Salvati nel foglio `Pannolini`, con coda locale offline come le contrazioni
-  - 📏 **Crescita** — peso (kg o grammi) e/o altezza, con il luogo della misurazione (ospedale, consultorio, pediatra, casa) e modificabili dopo l'inserimento; grafico dell'andamento, salvati nel foglio `Crescita`
+  - 📏 **Crescita** — peso (kg o grammi) e/o altezza, con il luogo della misurazione (ospedale, consultorio, pediatra, casa) e modificabili dopo l'inserimento; grafico dell'andamento, salvati nel foglio `Crescita`, con coda locale offline
   - 📝 **Note** — dubbi e osservazioni da riferire all'ostetrica o al pediatra, ognuna con la data in cui è stata scritta; modificabili (✏️) ed eliminabili (🗑). Le note aperte si possono inviare in un colpo solo (📤, es. WhatsApp o email) e, una volta condivise, si **evadono** indicando il giorno (si possono riaprire). Con ↕️ **Riordina** le note da condividere si trascinano col dito dalla maniglia ⠿ (o si spostano con le frecce ▲▼), per tenere vicine quelle sullo stesso argomento (es. le poppate). Salvate nel foglio `Note`, con coda locale offline
   - Nome, sesso e data di nascita (opzionali): la sezione è azzurra per un maschio e rosa per una femmina, e l'età del bimbo compare accanto ai dati
 - ✅ Sync realtime Google Sheets
