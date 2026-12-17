@@ -71,15 +71,23 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   `afterAuth()` calls `findOrCreate()` (uses `ms_sid`; on a fresh device lists the app's own "MammaSalute…" files via
   the Drive API, else creates "MammaSalute - Monitoraggio Gravidanza") followed by `loadData()` and `loadPrefs()`. The Google access token (implicit flow,
   no refresh token, no backend) lives ~1h; past that the user re-enters with one tap. While signed in with an expired token
-  (`needsReauth()`), the sync badge turns into a clickable "⚠️ Ricollega" (`updateSyncBadge()`) and
-  `maybePromptReauth()` shows the `#reauth-modal` popup (with the number of queued entries) when the app returns
+  (`needsReauth()`), the `#reauth-bar` under the app bar ("Sessione Google scaduta · N dati solo sul telefono" +
+  "Ricollegati" → `reauthNow()`) is the single reconnect point, identical on every screen; `updateReauthUI()` is the
+  one function that refreshes it together with every per-screen queue status row (those rows only show the queue
+  state — no reconnect button). It runs on `go()`, after each flush, on quiet 401s, every minute and at the exact
+  token expiry (`scheduleExpiryCheck()`, armed by `saveToken()`/`startAuth()`). On narrow screens the app-bar badge
+  is hidden; it never has a warning state. `maybePromptReauth()` also shows the `#reauth-modal` popup (with the number of queued entries) when the app returns
   from background and at most every 15 min (`REAUTH_*`, snoozed by "Più tardi"); never on the contractions screen.
 - **Data model** — one row per measurement in a sheet named `Rilevamenti`, columns defined by `HEADERS`
   (`Data, Settimana, Peso, Sistolica, Diastolica, Note, ID, Circonferenza`). Peso/pressione/circonferenza are
   each independently nullable — a single check-in can record just one of the three metrics. Column `G` (`ID`)
   is an app-generated row identifier (`newRowId()`) used for deletion, since Sheets rows have no stable ID (the
   tab's gid comes from `mainGid()`: 0 in app-created files, different when the tab was added to a linked file);
-  `backfillRowIds()` retrofits IDs onto older rows that predate that column. `ensureHeaders()` migrates the
+  `backfillRowIds()` retrofits IDs onto older rows that predate that column. New rows are never written directly:
+  `appendEntry()` assigns the ID and puts the entry in the per-sheet queue `ms_entry_queue` (`entryQueue()`), then
+  `flushEntryQueue()` appends it with `quiet401` — so an expired token or no network never loses a measurement;
+  `loadData()` merges still-queued entries (shown "⏳ da sincronizzare" in Storico, status row `#entry-sync` in Home/Storico)
+  and `deleteEntry()` drops a queued entry locally. `ensureHeaders()` migrates the
   header row in place when older sheets are missing the `ID` or `Circonferenza` columns — when adding a new
   tracked field, extend `HEADERS`, `loadData()`'s row mapping, `appendEntry()`, and `ensureHeaders()` together.
 - **Contrazioni** — a separate `Contrazioni` tab in the same spreadsheet (`CONTR_HEADERS`: `Data, Ora inizio,
@@ -117,7 +125,8 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   or `Pipì + Cacca`, parsed back by `parseTipo`). One tap = one entry; same offline-queue pattern as contractions
   (`ms_diap_queue`, `flushDiapQueue()`, gid cached in `ms_dgid`).
 - **Bimbo: Crescita** — tab `Crescita` (`GROWTH_HEADERS`: `Data, Peso (kg), Altezza (cm), Note, ID`, gid in
-  `ms_ggid`), saved directly like Rilevamenti. The first entry of `NAV.bimbo` (`BABY_HOME`, Poppate) is the
+  `ms_ggid`), with its own offline queue like Rilevamenti (`ms_growth_queue`, `flushGrowthQueue()`, status row
+  `#growth-sync`; flushed by `flushBabyQueues()`). The first entry of `NAV.bimbo` (`BABY_HOME`, Poppate) is the
   baby section's landing screen. Weight input > 100 is treated as grams. Baby tabs are created/loaded
   by `loadBaby()` only when the section is enabled; its errors never block the app.
 - **API access** — `gFetch()` is the sole fetch wrapper: attaches the bearer token, and on a 401 clears
