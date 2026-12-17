@@ -3237,7 +3237,7 @@ function feedNotesSummary(items) {
 // solo la chiave nell'header x-goog-api-key. Senza chiave o in caso di errore resta il
 // riassunto locale di feedNotesSummary().
 const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta';
-const GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash';
+const GEMINI_FALLBACK_MODEL = 'gemini-2.5-flash-lite';
 function geminiKey() { return (LS.get('ms_gemini_key') || '').trim(); }
 function geminiErr(status, body) {
   const m = String(body?.error?.message || '');
@@ -3252,7 +3252,8 @@ async function geminiCall(path, key, opts = {}) {
   if (!r.ok) { const e = geminiErr(r.status, body); e.status = r.status; throw e; }
   return body;
 }
-// Il modello "flash" stabile più recente disponibile per la chiave (cache 7 giorni)
+// Il modello stabile più recente disponibile per la chiave (cache 7 giorni): prima Flash-Lite, che nel
+// piano gratuito ha un limite giornaliero molto più alto di Flash e basta per 2-3 frasi, poi Flash
 async function geminiModel(key, force) {
   try {
     const c = JSON.parse(LS.get('ms_gemini_model') || 'null');
@@ -3262,7 +3263,8 @@ async function geminiModel(key, force) {
   const names = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
     .map(m => m.name.replace(/^models\//, ''));
   const ver = n => parseFloat((n.match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1]) || 0;
-  const name = names.filter(n => /^gemini-\d+(\.\d+)?-flash$/.test(n)).sort((a, b) => ver(b) - ver(a))[0]
+  const newest = re => names.filter(n => re.test(n)).sort((a, b) => ver(b) - ver(a))[0];
+  const name = newest(/^gemini-\d+(\.\d+)?-flash-lite$/) || newest(/^gemini-\d+(\.\d+)?-flash$/)
             || (names.includes(GEMINI_FALLBACK_MODEL) ? GEMINI_FALLBACK_MODEL : names.find(n => /^gemini-.*flash/.test(n)))
             || GEMINI_FALLBACK_MODEL;
   LS.set('ms_gemini_model', JSON.stringify({ name, at: Date.now() }));
@@ -3294,16 +3296,17 @@ function aiCachePut(h, txt) {
 }
 const aiPending = new Set(), aiFailed = {};   // h → { at, msg }
 function feedAiPrompt(k, items) {
-  const today = k === dayStart(Date.now()), g = babySex() === 'F' ? 'della bimba' : babySex() === 'M' ? 'del bimbo' : 'del neonato';
-  const lines = items.map(f => `- ${localTime(f.ts).slice(0,5)} · ${FEED[f.tipo].label}` +
+  const g = babySex() === 'F' ? 'della bimba' : babySex() === 'M' ? 'del bimbo' : 'del neonato';
+  // Solo le poppate con una nota: la sintesi (e la richiesta a Gemini) cambia solo quando cambiano le note
+  const lines = items.filter(f => f.note).map(f => `- ${localTime(f.ts).slice(0,5)} · ${FEED[f.tipo].label}` +
     (f.min != null ? ` ${Math.round(f.min)} min` : '') + (f.pausa ? ` (+${Math.round(f.pausa)} min di pausa)` : '') +
     (f.ml != null ? ` ${Math.round(f.ml)} ml` : '') + (f.note ? ` · nota: "${f.note.replace(/\s+/g, ' ')}"` : '')).join('\n');
   return `Aiuti due genitori a tenere traccia delle poppate ${g}${babyName() ? ` (${babyName()})` : ''}. ` +
     `Ecco le poppate del ${new Date(k).toLocaleDateString('it-IT', { weekday:'long', day:'numeric', month:'long' })} ` +
-    `(giornata ${today ? 'ancora in corso' : 'conclusa'}), con le note scritte dai genitori:\n${lines}\n\n` +
+    `che hanno una nota scritta dai genitori:\n${lines}\n\n` +
     `Scrivi in italiano una sintesi della giornata basata soprattutto sulle note: al massimo 3 frasi brevi (massimo 60 parole). ` +
     `Raggruppa ciò che si ripete (es. rigurgiti, sonno, pianto, fame) e indica quando serve il momento della giornata ` +
-    `(notte, mattina, pomeriggio, sera). Non ripetere il numero di poppate, minuti o ml (sono già mostrati). ` +
+    `(notte, mattina, pomeriggio, sera). Non contare le poppate e non ripetere minuti o ml (sono già mostrati altrove). ` +
     `Non dare consigli medici né diagnosi. Solo testo semplice, senza elenchi, titoli o markdown.`;
 }
 // Blocco "Sintesi Gemini" del riepilogo: dalla cache, oppure il riassunto locale mentre la richiesta è in corso
