@@ -636,7 +636,7 @@ function switchMode(m) {
 }
 
 // Mostra/nasconde selettore modalità e ⚙️ (solo a utente connesso)
-function setChrome(v) { S.chrome = v; updateChrome(); }
+function setChrome(v) { S.chrome = v; updateChrome(); if (!v) releaseWakeLock(); }
 function updateChrome() {
   const sw = document.getElementById('mode-sw');
   sw.style.display = S.chrome && babyOn() ? 'flex' : 'none';
@@ -1255,7 +1255,7 @@ function go(screen) {
   closeEditModal();
   destroyCharts();
   stopContrTimer();
-  if (screen !== 'contractions') releaseWakeLock();
+  syncWakeLock();
   // La modalità segue la schermata (le Impostazioni non la cambiano)
   if (screen !== 'settings') {
     const m = BABY_SCREENS.includes(screen) ? 'bimbo' : 'mamma';
@@ -2030,15 +2030,23 @@ function askDeleteContr(id) {
 
 function stopContrTimer() { if (contrTimer) { clearInterval(contrTimer); contrTimer = null; } }
 
+// Schermo sempre acceso: sulla schermata Contrazioni e finché c'è una poppata in corso (su qualunque schermata)
+let wakeWanted = false, wakePending = false;
 async function keepAwake() {
+  wakeWanted = true;
+  if (wakeLock || wakePending || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+  wakePending = true;
   try {
-    if (!wakeLock && 'wakeLock' in navigator) {
-      wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => { wakeLock = null; });
-    }
+    const l = await navigator.wakeLock.request('screen');
+    l.addEventListener('release', () => { if (wakeLock === l) wakeLock = null; });
+    if (wakeWanted) wakeLock = l; else l.release().catch(() => {});
   } catch(e) {}
+  wakePending = false;
 }
-function releaseWakeLock() { try { wakeLock?.release(); } catch(e) {} wakeLock = null; }
+function releaseWakeLock() { wakeWanted = false; try { wakeLock?.release(); } catch(e) {} wakeLock = null; }
+function syncWakeLock() {
+  if (S.screen === 'contractions' || (S.chrome && feedActive())) keepAwake(); else releaseWakeLock();
+}
 
 function updateContrSync() {
   const el = document.getElementById('contr-sync');
@@ -3097,6 +3105,7 @@ function renderFeeds() {
 
   qtUpdateSync(QT.feed);
   buildFeedChart();
+  syncWakeLock();
   stopContrTimer();
   if (act) contrTimer = setInterval(() => {
     const a = feedActive(), t = document.getElementById('ft-time');
@@ -4026,8 +4035,8 @@ window.addEventListener('online', () => { flushContrQueue(); flushBabyQueues(); 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   maybePromptReauth('resume');
+  syncWakeLock();   // il browser rilascia il wake lock quando l'app va in background
   if (S.screen === 'contractions') {
-    keepAwake();
     flushContrQueue();
   } else if (BABY_SCREENS.includes(S.screen) && S.chrome) {
     flushBabyQueues();

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v14'; // v14: note per ostetrica/pediatra nella sezione bimbo, con riordino (dopo v13: pausa timer poppata e modifica poppate)
+const CACHE_NAME = 'mammasalute-v15'; // v15: schermo sempre acceso durante una poppata in corso (dopo v14: note per ostetrica/pediatra)
 const STATIC_ASSETS = [
   './',
   'index.html',
