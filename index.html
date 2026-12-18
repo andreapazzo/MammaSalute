@@ -3052,11 +3052,13 @@ function feedWeightHtml(f, W) {
   else if (f.post != null) txt = `dopo ${fmtG(f.post)} · manca il peso prima`;
   return txt ? `<div style="font-size:11px;color:var(--muted)">⚖️ ${txt}</div>` : '';
 }
-// Somma delle differenze delle pesate iniziate in questi items (una pesata su più poppate conta una volta)
-function feedWTotal(items, W = feedWeighings()) {
-  const ids = new Set(items.map(f => f.id));
-  const gs = W.groups.filter(g => ids.has(g.feeds[0].id));
-  return { n: gs.length, g: gs.reduce((s, g) => s + g.diff, 0) };
+// Differenza di peso della giornata: ultimo peso "dopo" meno primo peso "prima" delle poppate del giorno
+// (non la somma delle singole pesate). null se manca uno dei due o il "dopo" precede il "prima".
+function feedWTotal(items) {
+  const first = items.find(f => f.pre != null);
+  const last = [...items].reverse().find(f => f.post != null);
+  if (!first || !last || last.ts < first.ts) return null;
+  return { pre: first.pre, post: last.post, g: last.post - first.pre, from: first.ts, to: last.ts };
 }
 
 function parseFeed(s) {
@@ -3267,7 +3269,7 @@ function feedDaySummary(k, items) {
   if (pauTot) rows.push(`⏸ <b>${fmtSpan(pauTot * 60000)}</b> di pausa · tempo complessivo al seno ${fmtSpan((minTot + pauTot) * 60000)}`);
   if (bib.length) rows.push(`🍼 <b>${bib.length}</b> biberon${mlTot ? ` · <b>${Math.round(mlTot)}</b> ml` : ''}`);
   const wt = feedWTotal(items);
-  if (wt.n) rows.push(`⚖️ <b>${fmtGDiff(wt.g)}</b> di differenza di peso in totale (${wt.n} pesat${wt.n === 1 ? 'a' : 'e'})`);
+  if (wt) rows.push(`⚖️ <b>${fmtGDiff(wt.g)}</b> nella giornata: da ${fmtG(wt.pre)} (prima, ${t(wt.from)}) a ${fmtG(wt.post)} (dopo, ${t(wt.to)})`);
   if (gaps.length) rows.push(`⏱ ogni ${fmtSpan(avg)} in media · intervallo più lungo ${fmtSpan(max.ms)} (${t(max.from)}–${t(max.to)})`);
   rows.push(`🕐 prima alle ${t(items[0].ts)} · ultima alle ${t(items[items.length-1].ts)}${today ? ` (${fmtAgo(now - items[items.length-1].ts)})` : ''}`);
   return `<div class="feed-sum">
@@ -3601,7 +3603,7 @@ function renderFeeds() {
   const todayL = S.feeds.filter(f => f.ts >= today);
   const nB = todayL.filter(isBreast).length, bibs = todayL.filter(f => !isBreast(f));
   const mlTot = bibs.reduce((s, f) => s + (f.ml || 0), 0);
-  const W = feedWeighings(), wTot = feedWTotal(todayL, W);
+  const W = feedWeighings(), wTot = feedWTotal(todayL);
   const last = S.feeds[S.feeds.length - 1];
   const nb = nextBreast();
   const sel = S.feedSel || (last && last.tipo === 'bib' ? 'bib' : (nb || 'sx'));
@@ -3640,7 +3642,7 @@ function renderFeeds() {
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
         <span class="pill" style="${pill}">🤱 ${nB} al seno</span>
         <span class="pill" style="${pill}">🍼 ${bibs.length} biberon${mlTot ? ` · ${mlTot} ml` : ''}</span>
-        ${wTot.n ? `<span class="pill" style="${pill}">⚖️ ${fmtGDiff(wTot.g)}</span>` : ''}
+        ${wTot ? `<span class="pill" style="${pill}">⚖️ ${fmtGDiff(wTot.g)}</span>` : ''}
       </div>
       <p style="color:rgba(255,255,255,.7);font-size:12px">${lastTxt}${nb ? ` · prossimo seno: <b>${FEED[nb].short.toLowerCase()}</b>` : ''}</p>
     </div>
