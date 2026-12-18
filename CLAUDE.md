@@ -108,8 +108,12 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   `{tipo, start, paused, pauseAt, note}`: `toggleFeedPause()` pauses/resumes, `feedElapsed()` excludes pauses from
   the recorded duration; the accumulated pause is saved as `pausa` (minutes; a pause still running when the feed is stopped
   is not counted) and `feedEnd()` = start + durata + pausa. Optional test-weighing: `pre`/`post` (grams, `parseFeedG()` accepts g or kg <100,
-  `readFeedWeights()` validates) in the manual form, the timer card (kept in `ms_feed_active` as typed text) and the edit modal; each list item
-  shows `feedWeightHtml()` (post − pre) and `feedWTotal()` sums the differences per day (day summary card, hero pill for today). Tabs missing
+  `readFeedWeights()` validates) in the manual form, the timer card (kept in `ms_feed_active` as typed text) and the edit modal; a weighing can span several
+  close feeds (e.g. left then right): `feedWeighings()` groups a pre-only feed with the following ones, each starting within `FEED_W_GAP`
+  (60) min of the previous one's end, up to the next post-only feed (a feed with both is its own group; `open` = group still waiting for
+  the post, `openWeighing()`/`openWeighingHint()` tell the form and timer that only the post weight is needed). `feedWeightHtml(f, W)`
+  shows each feed's role in its group and `feedWTotal()` sums the group differences per day (by the group's first feed; day summary
+  card, hero pill for today). Tabs missing
   the `Pausa (min)` and/or `Peso pre/post (g)` columns get them inserted before ID by
   `migrateFeedSheet()` (`QT.feed.migrate`, done-flag `ms_feed_cols:<sid>` = `'10'`); `fixFeedRow()` (`QT.feed.fix`, applied by `qtLoad`) reads rows
   appended by older app versions with the ID still in col G or H. While a feed is running the screen is kept on (Screen Wake Lock, on any screen:

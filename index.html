@@ -2997,18 +2997,66 @@ function readFeedWeights(preRaw, postRaw) {
 function feedWDiff(f) { return f.pre != null && f.post != null ? f.post - f.pre : null; }
 function fmtG(g) { return `${Math.round(g).toLocaleString('it-IT')} g`; }
 function fmtGDiff(d) { return `${d > 0 ? '+' : d < 0 ? '−' : '±'}${fmtG(Math.abs(d))}`; }
-// Riga "⚖️ 4.250 g → 4.310 g · +60 g" sotto la poppata
-function feedWeightHtml(f) {
-  if (f.pre == null && f.post == null) return '';
-  const d = feedWDiff(f);
-  const txt = d != null ? `${fmtG(f.pre)} → ${fmtG(f.post)} · <b style="color:var(--mauve-dk)">${fmtGDiff(d)}</b>`
-            : f.pre != null ? `prima ${fmtG(f.pre)} · manca il peso dopo` : `dopo ${fmtG(f.post)} · manca il peso prima`;
-  return `<div style="font-size:11px;color:var(--muted)">⚖️ ${txt}</div>`;
+// ── Doppia pesata su più poppate ──
+// Con poppate ravvicinate (es. sinistro poi destro) il peso "prima" può stare sulla prima poppata e il
+// peso "dopo" su una successiva: le poppate in mezzo, ciascuna iniziata entro FEED_W_GAP minuti dalla fine
+// della precedente, formano un'unica pesata. Una poppata con entrambi i pesi è una pesata a sé.
+const FEED_W_GAP = 60;
+function feedWeighings(feeds = S.feeds) {
+  const groups = [], byId = {};
+  let open = null;
+  const near = f => open && f.ts - feedEnd(open.feeds[open.feeds.length - 1]) <= FEED_W_GAP * 60000;
+  for (const f of feeds) {
+    const hasPre = f.pre != null, hasPost = f.post != null;
+    if (open && !near(f)) open = null;
+    if (hasPre && hasPost) {
+      open = null;
+      groups.push({ pre: f.pre, post: f.post, diff: f.post - f.pre, feeds: [f] });
+    } else if (hasPre) {
+      open = { pre: f.pre, feeds: [f] };
+    } else if (hasPost && open) {
+      open.feeds.push(f);
+      groups.push({ pre: open.pre, post: f.post, diff: f.post - open.pre, feeds: open.feeds });
+      open = null;
+    } else if (open) {
+      open.feeds.push(f);
+    }
+  }
+  groups.forEach(g => g.feeds.forEach(f => byId[f.id] = g));
+  return { groups, byId, open };
 }
-// Somma delle differenze di peso delle poppate con doppia pesata
-function feedWTotal(items) {
-  const w = items.filter(f => feedWDiff(f) != null);
-  return { n: w.length, g: w.reduce((s, f) => s + feedWDiff(f), 0) };
+// Pesata iniziata (solo peso prima) ancora aperta al momento `at`: le poppate seguenti possono chiuderla
+function openWeighing(at = Date.now()) {
+  const o = feedWeighings().open;
+  return o && at - feedEnd(o.feeds[o.feeds.length - 1]) <= FEED_W_GAP * 60000 ? o : null;
+}
+function openWeighingHint(o) {
+  return o ? `<div style="font-size:11px;color:var(--muted);margin:-4px 0 10px;text-align:center">⚖️ Peso prima già registrato alle ${localTime(o.feeds[0].ts).slice(0,5)} (${fmtG(o.pre)}): basta il peso dopo, alla fine dell'ultima poppata</div>` : '';
+}
+// Riga "⚖️ 4.250 g → 4.310 g · +60 g" sotto la poppata (W = feedWeighings())
+function feedWeightHtml(f, W) {
+  const g = W.byId[f.id], t = ms => localTime(ms).slice(0,5);
+  let txt = '';
+  if (g && g.feeds.length === 1) {
+    txt = `${fmtG(g.pre)} → ${fmtG(g.post)} · <b style="color:var(--mauve-dk)">${fmtGDiff(g.diff)}</b>`;
+  } else if (g) {
+    const first = g.feeds[0], last = g.feeds[g.feeds.length - 1];
+    if (f === last) txt = `${fmtG(g.pre)} (${t(first.ts)}) → ${fmtG(g.post)} · <b style="color:var(--mauve-dk)">${fmtGDiff(g.diff)}</b> su ${g.feeds.length} poppate`;
+    else if (f === first) txt = `prima ${fmtG(g.pre)} · pesata chiusa dopo la poppata delle ${t(last.ts)}`;
+    else txt = `compresa nella pesata ${t(first.ts)}–${t(last.ts)}`;
+  } else if (W.open && W.open.feeds.includes(f)) {
+    const o = openWeighing(), first = W.open.feeds[0];
+    txt = f === first ? `prima ${fmtG(f.pre)} · ${o ? 'in attesa del peso dopo' : 'manca il peso dopo'}`
+                      : `dopo la pesata delle ${t(first.ts)} · ${o ? 'in attesa del peso dopo' : 'manca il peso dopo'}`;
+  } else if (f.pre != null) txt = `prima ${fmtG(f.pre)} · manca il peso dopo`;
+  else if (f.post != null) txt = `dopo ${fmtG(f.post)} · manca il peso prima`;
+  return txt ? `<div style="font-size:11px;color:var(--muted)">⚖️ ${txt}</div>` : '';
+}
+// Somma delle differenze delle pesate iniziate in questi items (una pesata su più poppate conta una volta)
+function feedWTotal(items, W = feedWeighings()) {
+  const ids = new Set(items.map(f => f.id));
+  const gs = W.groups.filter(g => ids.has(g.feeds[0].id));
+  return { n: gs.length, g: gs.reduce((s, g) => s + g.diff, 0) };
 }
 
 function parseFeed(s) {
@@ -3219,7 +3267,7 @@ function feedDaySummary(k, items) {
   if (pauTot) rows.push(`⏸ <b>${fmtSpan(pauTot * 60000)}</b> di pausa · tempo complessivo al seno ${fmtSpan((minTot + pauTot) * 60000)}`);
   if (bib.length) rows.push(`🍼 <b>${bib.length}</b> biberon${mlTot ? ` · <b>${Math.round(mlTot)}</b> ml` : ''}`);
   const wt = feedWTotal(items);
-  if (wt.n) rows.push(`⚖️ <b>${fmtGDiff(wt.g)}</b> di differenza di peso in totale (${wt.n} poppat${wt.n === 1 ? 'a pesata' : 'e pesate'})`);
+  if (wt.n) rows.push(`⚖️ <b>${fmtGDiff(wt.g)}</b> di differenza di peso in totale (${wt.n} pesat${wt.n === 1 ? 'a' : 'e'})`);
   if (gaps.length) rows.push(`⏱ ogni ${fmtSpan(avg)} in media · intervallo più lungo ${fmtSpan(max.ms)} (${t(max.from)}–${t(max.to)})`);
   rows.push(`🕐 prima alle ${t(items[0].ts)} · ultima alle ${t(items[items.length-1].ts)}${today ? ` (${fmtAgo(now - items[items.length-1].ts)})` : ''}`);
   return `<div class="feed-sum">
@@ -3553,7 +3601,7 @@ function renderFeeds() {
   const todayL = S.feeds.filter(f => f.ts >= today);
   const nB = todayL.filter(isBreast).length, bibs = todayL.filter(f => !isBreast(f));
   const mlTot = bibs.reduce((s, f) => s + (f.ml || 0), 0);
-  const wTot = feedWTotal(todayL);
+  const W = feedWeighings(), wTot = feedWTotal(todayL, W);
   const last = S.feeds[S.feeds.length - 1];
   const nb = nextBreast();
   const sel = S.feedSel || (last && last.tipo === 'bib' ? 'bib' : (nb || 'sx'));
@@ -3574,7 +3622,7 @@ function renderFeeds() {
         <div style="width:52px;flex-shrink:0;font-size:15px;font-weight:800;color:var(--ink)">${localTime(f.ts).slice(0,5)}</div>
         <div style="flex:1;min-width:0">
           <div style="font-size:14px;font-weight:700;color:var(--ink)">${feedDesc(f)}</div>
-          ${feedWeightHtml(f)}
+          ${feedWeightHtml(f, W)}
           ${f.note ? `<div style="font-size:11px;color:var(--muted)">📝 ${esc(f.note)}</div>` : ''}
         </div>
         <button class="edit-btn" onclick="editFeed('${esc(f.id)}')" aria-label="Modifica">✏️</button>
@@ -3610,6 +3658,7 @@ function renderFeeds() {
         <div><label class="f-label">Peso dopo (g)</label>
           <input type="text" inputmode="decimal" class="f-input" id="ft-post" placeholder="facoltativo" value="${esc(act.post || '')}" oninput="feedWInput('post', this.value)"></div>
       </div>
+      ${openWeighingHint(openWeighing(act.start))}
       <input type="text" class="f-input" id="ft-note" placeholder="Note (facoltative)" style="margin-bottom:12px" value="${esc(act.note || '')}" oninput="feedNoteInput(this.value)">
       <div class="ft-row" style="margin-top:0">
         <button class="btn ${act.pauseAt ? 'btn-primary' : 'btn-ghost'}" onclick="toggleFeedPause()">${act.pauseAt ? '▶ Riprendi' : '⏸ Pausa'}</button>
@@ -3654,6 +3703,7 @@ function renderFeeds() {
           <input type="text" inputmode="decimal" class="f-input" id="f-post" placeholder="es. 4310"></div>
       </div>
     </div>
+    ${openWeighingHint(openWeighing())}
     <div id="f-hint" style="font-size:11px;color:var(--muted);margin:-4px 0 12px;text-align:center">${feedHint(sel)}</div>
     <button class="btn btn-primary" onclick="addFeed()" style="margin-bottom:12px">Registra poppata</button>`}
     <div class="contr-sync" id="feed-sync"></div>
