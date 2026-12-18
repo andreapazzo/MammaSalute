@@ -103,13 +103,20 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   headers, gid/queue localStorage keys, `row`/`parse` mappers) driven by `qtLoad`, `qtFlush`, `qtAdd`, `qtDelete`,
   `qtUpdateSync`, `qtUpdate` (edits an entry: in the queue if not yet sent, else rewrites the row via
   `updateRowById()`); `flushBabyQueues()` flushes them together with Pannolini. Tab `Poppate` (`FEED_HEADERS`:
-  `Data, Ora, Tipo, Durata (min), Quantità (ml), Note, Pausa (min), ID`; Tipo `Seno sinistro|Seno destro|Biberon` ↔ `sx|dx|bib`
+  `Data, Ora, Tipo, Durata (min), Quantità (ml), Note, Pausa (min), Peso pre (g), Peso post (g), ID`; Tipo `Seno sinistro|Seno destro|Biberon` ↔ `sx|dx|bib`
   via `parseFeed`; queue `ms_feed_queue`, gid `ms_fgid`). The breast timer state `ms_feed_active` is
   `{tipo, start, paused, pauseAt, note}`: `toggleFeedPause()` pauses/resumes, `feedElapsed()` excludes pauses from
   the recorded duration; the accumulated pause is saved as `pausa` (minutes; a pause still running when the feed is stopped
-  is not counted) and `feedEnd()` = start + durata + pausa. Tabs from before the `Pausa (min)` column get it inserted before ID by
-  `migrateFeedSheet()` (`QT.feed.migrate`, done-flag `ms_feed_cols:<sid>`); `fixFeedRow()` (`QT.feed.fix`, applied by `qtLoad`) reads rows
-  appended by older app versions with the ID still in col G. While a feed is running the screen is kept on (Screen Wake Lock, on any screen:
+  is not counted) and `feedEnd()` = start + durata + pausa. Optional test-weighing: `pre`/`post` (grams, `parseFeedG()` accepts g or kg <100,
+  `readFeedWeights()` validates) in the manual form, the timer card (kept in `ms_feed_active` as typed text) and the edit modal; a weighing can span several
+  close feeds (e.g. left then right): `feedWeighings()` groups a pre-only feed with the following ones, each starting within `FEED_W_GAP`
+  (60) min of the previous one's end, up to the next post-only feed (a feed with both is its own group; `open` = group still waiting for
+  the post, `openWeighing()`/`openWeighingHint()` tell the form and timer that only the post weight is needed). `feedWeightHtml(f, W)`
+  shows each feed's role in its group and `feedWTotal()` sums the group differences per day (by the group's first feed; day summary
+  card, hero pill for today). Tabs missing
+  the `Pausa (min)` and/or `Peso pre/post (g)` columns get them inserted before ID by
+  `migrateFeedSheet()` (`QT.feed.migrate`, done-flag `ms_feed_cols:<sid>` = `'10'`); `fixFeedRow()` (`QT.feed.fix`, applied by `qtLoad`) reads rows
+  appended by older app versions with the ID still in col G or H. While a feed is running the screen is kept on (Screen Wake Lock, on any screen:
   `syncWakeLock()`, called by `go()`, `renderFeeds()` and on `visibilitychange`; the Contrazioni screen always keeps it). Under each day header of the list a summary card (`feedDaySummary()`, passed as the optional `daySummary` callback of `dayGroupedList()`) shows breast count/minutes, bottles/ml, average and longest gap, pause time, first/last feed ("Giornata in corso" for today) and, only when one exists, an AI summary of the day's notes (no local fallback: otherwise nothing is shown about the notes). Optional AI summary: if the user saved a Google Gemini API key in
   Settings (`saveGeminiKey()`, validated by listing models; stored device-only in `ms_gemini_key`, never in the sheet; removed by
   `removeGeminiKey()` and by `signOut()`), `feedAiBlock()` shows the summary from the sheet or the local cache (`ms_ai_sum`), or, while Gemini is called, a placeholder `#ai-<hash>` with a spinner and "Elaborazione in corso…" (`aiBusyHtml()`) that is replaced in place by the summary or by the error (`aiErrHtml()`; the error stays visible and the call is retried after 2 min), keyed by

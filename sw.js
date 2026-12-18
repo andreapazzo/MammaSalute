@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v20'; // v20: sintesi delle note con Gemini (chiave facoltativa, condivisa nel foglio, scheda Sintesi). v19: riepilogo giornaliero delle poppate e pausa salvata nelle poppate. v18: nessun limite di lunghezza sulle note
+const CACHE_NAME = 'mammasalute-v21'; // v21: doppia pesata (peso prima/dopo) nelle poppate, anche su più poppate ravvicinate. v20: sintesi delle note con Gemini (chiave facoltativa, condivisa nel foglio, scheda Sintesi). v19: riepilogo giornaliero delle poppate e pausa salvata nelle poppate. v18: nessun limite di lunghezza sulle note
 const STATIC_ASSETS = [
   './',
   'index.html',
