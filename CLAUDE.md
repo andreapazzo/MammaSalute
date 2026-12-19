@@ -152,6 +152,12 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   ospedale/consultorio/pediatra/casa, the sheet stores the label, `parsePlace` reads it back; picker `placeButtons`).
   Tabs from before the `Luogo` column get it inserted before ID by `migrateGrowthSheet()` (run by `ensureGrowthSheet`,
   done-flag `ms_growth_cols:<sid>`); `loadGrowth()` also tolerates rows appended by older app versions (ID in col E).
+  The weight chart (`buildGrowthWeightChart()`, linear x axis in days via `growthDay`/`growthIso`) has one series per place
+  (`growthWeightSeries()`, colours `PLACE_COLORS`, rows without a place = "Luogo non indicato") because each scale has its own
+  tare; the first hospital weight is the birth weight: the other series start from it (dashed, faded segment) and every
+  variation ("dalla nascita", hero, per-place cards in `growthWeightSection()`) is computed from it or from the previous weight
+  at the same place. Each series with ≥3 weights on different days gets a dashed least-squares trend line (`linTrend()`,
+  own weights only, shown as g/giorno).
   ✏️ opens `editGrowth()` in `#edit-modal` (`saveEditGrowth()` → `updateRowById`); `readGrowthForm(prefix)` validates both forms. The first entry of `NAV.bimbo` (`BABY_HOME`, Poppate) is the
   baby section's landing screen. Weight input > 100 is treated as grams. Baby tabs are created/loaded
   by `loadBaby()` only when the section is enabled; its errors never block the app.
