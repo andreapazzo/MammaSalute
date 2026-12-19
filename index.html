@@ -358,6 +358,11 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 .switch input:checked + .sl::before { transform:translateX(20px); }
 
 /* ── Pannolini ──────────────────────────────────────────────── */
+.gp-list { display:flex; flex-direction:column; gap:8px; margin-bottom:12px; }
+.gp-row  { background:var(--card); border-radius:14px; padding:10px 12px; border:1px solid var(--border); border-left:4px solid var(--gp,#9B8B96); }
+.gp-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:13px; font-weight:700; color:var(--ink); }
+.gp-head b { font-size:15px; color:var(--gp,#9B8B96); }
+.gp-sub  { font-size:11px; color:var(--muted); margin-top:3px; line-height:1.5; }
 .place-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
 .place-btn { display:flex; flex-direction:column; align-items:center; gap:2px; padding:8px 2px; border-radius:12px;
   border:1.5px solid var(--border); background:var(--input); font:inherit; font-size:11px; font-weight:700; color:var(--ink); cursor:pointer; }
@@ -2276,6 +2281,36 @@ function pickPlace(prefix, k) {
   document.querySelectorAll(`#${prefix}-place .place-btn`).forEach(b => b.classList.toggle('sel', b.dataset.p === k));
 }
 function pickedPlace(prefix) { return document.querySelector(`#${prefix}-place .place-btn.sel`)?.dataset.p || ''; }
+// Peso per luogo: ogni bilancia ha la sua serie (tare diverse); la prima pesata in ospedale
+// (la nascita) è il riferimento comune per la variazione di tutte le serie.
+const PLACE_COLORS = { ospedale:'#C0504D', consultorio:'#7E5FB0', pediatra:'#2F8F7A', casa:'#D98A1F', '':'#9B8B96' };
+function placeName(k) { return GROWTH_PLACES[k]?.label || 'Luogo non indicato'; }
+function placeIco(k)  { return GROWTH_PLACES[k]?.ico || '❔'; }
+const growthDay = iso => Math.round(Date.parse(iso + 'T00:00:00Z') / 86400000);
+const growthIso = d => new Date(Math.round(d) * 86400000).toISOString().slice(0, 10);
+// Retta dei minimi quadrati (x = giorno, y = kg); serve almeno 3 pesate su giorni diversi
+function linTrend(pts) {
+  const n = pts.length; if (n < 3) return null;
+  const mx = pts.reduce((a,p) => a + p.x, 0) / n, my = pts.reduce((a,p) => a + p.y, 0) / n;
+  const sxx = pts.reduce((a,p) => a + (p.x-mx)**2, 0); if (!sxx) return null;
+  const slope = pts.reduce((a,p) => a + (p.x-mx)*(p.y-my), 0) / sxx;
+  return { slope, at: x => my + slope * (x - mx), x0: pts[0].x, x1: pts[n-1].x };
+}
+function growthWeightSeries() {
+  const pesoD = S.growth.filter(r => r.peso != null);
+  const birth = pesoD.find(r => r.luogo === 'ospedale') || null;
+  const series = [...Object.keys(GROWTH_PLACES), ''].map(k => {
+    const pts = pesoD.filter(r => r.luogo === k);
+    if (!pts.length) return null;
+    const last = pts[pts.length-1], prev = pts[pts.length-2] || null;
+    const xy = pts.map(r => ({ x: growthDay(r.date), y: r.peso }));
+    // la tendenza usa solo le pesate fatte lì (la nascita non c'entra con la tara di un'altra bilancia)
+    return { key:k, color:PLACE_COLORS[k], pts, last, prev, trend: linTrend(xy), xy,
+             // le altre serie partono dalla nascita (tratteggiato) se è precedente alla loro prima pesata
+             anchored: !!(birth && k !== 'ospedale' && birth.date < pts[0].date) };
+  }).filter(Boolean);
+  return { birth, series };
+}
 function growthRow(e) { return [e.date, e.peso ?? '', e.altezza ?? '', e.note || '', GROWTH_PLACES[e.luogo]?.label || '', e.id]; }
 // Schede "Crescita" create prima della colonna Luogo (Data, Peso, Altezza, Note, ID): inserisce la colonna prima di ID
 async function migrateGrowthSheet() {
@@ -2758,16 +2793,23 @@ function renderGrowth() {
   destroyCharts();
   const g = S.growth;
   const pesoD = g.filter(r => r.peso != null), altD = g.filter(r => r.altezza != null);
-  const wL = pesoD[pesoD.length-1], wP = pesoD[pesoD.length-2];
+  const wL = pesoD[pesoD.length-1];
   const hL = altD[altD.length-1];
   const name = babyName(), age = babyAge();
   const pill = 'background:rgba(255,255,255,.2);color:#fff';
 
+  const WS = growthWeightSeries();
+  // variazione rispetto alla pesata precedente fatta nello stesso luogo (stessa bilancia) e dalla nascita
   let wSub = wL ? 'Prima misurazione' : 'Nessun dato';
-  if (wL && wP) {
-    const dg = Math.round((wL.peso - wP.peso) * 1000);
-    const days = Math.round((new Date(wL.date) - new Date(wP.date)) / 86400000);
-    wSub = `${dg>0?'+':''}${dg.toLocaleString('it-IT')} g` + (days > 0 ? ` in ${days} gg (≈${Math.round(dg/days)} g/giorno)` : '');
+  if (wL) {
+    const same = pesoD.filter(r => r.luogo === wL.luogo && r !== wL), wP2 = same[same.length-1];
+    const parts = [];
+    if (wP2) {
+      const dg = (wL.peso - wP2.peso) * 1000, days = growthDay(wL.date) - growthDay(wP2.date);
+      parts.push(`${fmtGDiff(dg)}` + (days > 0 ? ` in ${days} gg (≈${fmtGDiff(dg/days)}/giorno)` : '') + ` dall'ultima pesata (${placeName(wL.luogo).toLowerCase()})`);
+    }
+    if (WS.birth && WS.birth !== wL) parts.push(`dalla nascita ${fmtGDiff((wL.peso - WS.birth.peso) * 1000)}`);
+    if (parts.length) wSub = `${placeIco(wL.luogo)} ` + parts.join(' · ');
   }
 
   const sectionHtml = tab => {
@@ -2775,6 +2817,7 @@ function renderGrowth() {
     if (data.length < 2) {
       return `<div class="empty" style="padding:24px"><div class="ei">${isP?'⚖️':'📏'}</div><p>Servono almeno 2 misurazioni di ${isP?'peso':'altezza'}<br>per visualizzare il grafico.</p></div>`;
     }
+    if (isP) return growthWeightSection(WS);
     const f = data[0], l = data[data.length-1];
     const diff = isP ? `${l.peso>=f.peso?'+':''}${Math.round((l.peso-f.peso)*1000).toLocaleString('it-IT')} g`
                      : `${l.altezza>=f.altezza?'+':''}${fmtNum(l.altezza-f.altezza)} cm`;
@@ -2873,6 +2916,83 @@ function renderGrowth() {
   updateGrowthSync();
 }
 
+function growthWeightSection(WS) {
+  const { birth, series } = WS;
+  const span = (a, b) => { const d = growthDay(b.date) - growthDay(a.date); return d > 0 ? ` in ${d} gg` : ''; };
+  const rows = series.map(s => {
+    const subs = [];
+    if (birth && s.last !== birth) subs.push(`Dalla nascita: <b>${fmtGDiff((s.last.peso - birth.peso) * 1000)}</b>${span(birth, s.last)}`);
+    if (s.prev && s.prev !== birth) {
+      const dg = (s.last.peso - s.prev.peso) * 1000, d = growthDay(s.last.date) - growthDay(s.prev.date);
+      subs.push(`Dalla pesata precedente qui: ${fmtGDiff(dg)}${d > 0 ? ` in ${d} gg (≈${fmtGDiff(dg/d)}/giorno)` : ''}`);
+    }
+    if (s.trend) subs.push(`Tendenza: ≈${fmtGDiff(s.trend.slope * 1000)}/giorno su ${s.pts.length} pesate`);
+    if (s.key === 'ospedale' && s.pts.length === 1 && s.last === birth) subs.push('Peso alla nascita: riferimento per tutte le serie');
+    return `<div class="gp-row" style="--gp:${s.color}">
+      <div class="gp-head"><span>${placeIco(s.key)} ${placeName(s.key)} · ${fmtShort(s.last.date)}</span><b>${fmtKg(s.last.peso)} kg</b></div>
+      ${subs.length ? `<div class="gp-sub">${subs.join('<br>')}</div>` : ''}
+    </div>`;
+  }).join('');
+  const anyTrend = series.some(s => s.trend), anyAnch = series.some(s => s.anchored);
+  return `
+    <div class="chart-card">
+      <div class="chart-ttl">Peso (kg) per luogo della pesata</div>
+      <canvas id="c-g-peso" height="230"></canvas>
+      <div class="legend">
+        ${series.map(s => `<div class="leg-item"><div class="leg-dot" style="background:${s.color}"></div>${placeName(s.key)}</div>`).join('')}
+        ${anyTrend ? `<div class="leg-item"><div class="leg-dot" style="background:none;border-top:2px dashed var(--muted);border-radius:0;width:16px;height:0"></div>Tendenza</div>` : ''}
+      </div>
+      ${anyAnch ? `<div style="font-size:11px;color:var(--muted);padding:6px 8px 0">Ogni serie parte dal peso alla nascita (tratto più chiaro); la tendenza usa solo le pesate fatte su quella bilancia.</div>` : ''}
+    </div>
+    ${birth ? `<div style="font-size:12px;color:var(--muted);margin:0 2px 8px">🏥 Nascita (${fmtDate(birth.date)}): <b style="color:var(--ink)">${fmtKg(birth.peso)} kg</b></div>` : ''}
+    <div class="gp-list">${rows}</div>`;
+}
+
+function buildGrowthWeightChart() {
+  const ctx = document.getElementById('c-g-peso');
+  if (!ctx || !window.Chart) return;
+  const { birth, series } = growthWeightSeries();
+  const bx = birth ? { x: growthDay(birth.date), y: birth.peso } : null;
+  const datasets = [];
+  series.forEach(s => {
+    const anch = s.anchored, data = anch ? [bx, ...s.xy] : s.xy;
+    const hidden = c => anch && c.dataIndex === 0;
+    datasets.push({
+      label: placeName(s.key), data, _place: s.key, _anch: anch,
+      borderColor: s.color, backgroundColor: s.color, borderWidth: 2.5, tension: 0, fill: false,
+      pointBackgroundColor: s.color, pointBorderColor: '#fff', pointBorderWidth: 2,
+      pointRadius: c => hidden(c) ? 0 : 4.5, pointHitRadius: c => hidden(c) ? 0 : 8,
+      segment: { borderDash: c => anch && c.p0DataIndex === 0 ? [3,4] : undefined,
+                 borderColor: c => anch && c.p0DataIndex === 0 ? s.color + '80' : undefined },
+    });
+    if (s.trend) datasets.push({
+      label: 'Tendenza ' + placeName(s.key), _trend: true,
+      data: [{ x: s.trend.x0, y: s.trend.at(s.trend.x0) }, { x: s.trend.x1, y: s.trend.at(s.trend.x1) }],
+      borderColor: s.color + 'B0', borderWidth: 1.5, borderDash: [6,4], pointRadius: 0, pointHitRadius: 0, fill: false, tension: 0,
+    });
+  });
+  const xs = datasets.flatMap(d => d.data.map(p => p.x));
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const step = Math.max(1, Math.ceil((x1 - x0) / 6));
+  babyChart = new Chart(ctx, {
+    type: 'line',
+    data: { datasets },
+    options: { ...chartBase,
+      interaction: { mode: 'nearest', intersect: true },
+      plugins: { ...chartBase.plugins, tooltip: {
+        filter: c => !c.dataset._trend && !(c.dataset._anch && c.dataIndex === 0),
+        callbacks: {
+          title: items => items.length ? fmtDate(growthIso(items[0].parsed.x)) : '',
+          label: c => `${placeIco(c.dataset._place)} ${placeName(c.dataset._place)}: ${fmtKg(c.parsed.y)} kg` +
+                      (bx && c.parsed.x > bx.x ? ` (${fmtGDiff((c.parsed.y - bx.y) * 1000)} dalla nascita)` : ''),
+        } } },
+      scales: { ...chartBase.scales,
+        x: { ...chartBase.scales.x, type: 'linear', min: x0, max: x1,
+             ticks: { ...chartBase.scales.x.ticks, stepSize: step, callback: v => fmtShort(growthIso(v)) } },
+        y: { ...chartBase.scales.y, ticks: { ...chartBase.scales.y.ticks, callback: v => Number(v).toLocaleString('it-IT') + ' kg' } } } },
+  });
+}
+
 function switchGrowthTab(tab) {
   S.growthTab = tab;
   destroyCharts();
@@ -2889,7 +3009,8 @@ function switchGrowthTab(tab) {
 function buildGrowthChart(tab) {
   const ctx = document.getElementById('c-g-' + tab);
   if (!ctx || !window.Chart) return;
-  const isP = tab === 'peso';
+  if (tab === 'peso') return buildGrowthWeightChart();
+  const isP = false;
   const data = S.growth.filter(r => (isP ? r.peso : r.altezza) != null);
   const color = isP ? babyAccent() : '#4E7A5A', unit = isP ? ' kg' : ' cm';
   babyChart = new Chart(ctx, {
