@@ -455,6 +455,8 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 .note-head { font-size:11px; color:var(--muted); font-weight:600; margin-bottom:6px; }
 .note-text { font-size:14px; color:var(--ink); line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
 .note-ev { font-size:12px; color:#3F7A4C; font-weight:700; margin-top:8px; }
+.note-ans { margin-top:8px; padding:8px 12px; background:var(--card); border:1px solid var(--border); border-left:3px solid #3F7A4C; border-radius:10px; font-size:14px; color:var(--ink); line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+.note-ans b { display:block; font-size:11px; color:#3F7A4C; }
 .note-actions { display:flex; align-items:center; gap:4px; margin-top:6px; }
 .note-act { background:var(--input); border:1px solid var(--border); border-radius:10px; padding:6px 12px; font-size:13px; font-weight:700; color:var(--muted); cursor:pointer; font-family:inherit; }
 .note-act.main { background:var(--mauve-dk); border-color:var(--mauve-dk); color:#fff; }
@@ -572,7 +574,7 @@ const S = {
   feedLink: null,     // 'min'|'end': quale tra durata e ora fine ha scritto l'utente (l'altro è calcolato)
   meds: [],           // [{id,ts,med,note}] — medicine date al bimbo, ordinate per ts
   medGid: null,       // sheetId (gid) del foglio "Medicine"
-  notes: [],          // [{id,ts,testo,evasa,ord}] — ord: posizione scelta (più alto = più in alto, null = per data) — note da condividere con ostetrica/pediatra (evasa = data ISO, '' = aperta)
+  notes: [],          // [{id,ts,testo,evasa,ord,risposta}] — ord: posizione scelta (più alto = più in alto, null = per data) — note da condividere con ostetrica/pediatra (evasa = data ISO, '' = aperta)
   noteGid: null,      // sheetId (gid) del foglio "Note"
   noteTab: 'open',    // 'open' (da condividere) | 'done' (evase)
   noteReorder: false, // modalità riordino delle note aperte (frecce ▲▼)
@@ -3043,7 +3045,7 @@ const FEED = {
 };
 const DEFAULT_MEDS = ['Fermenti lattici', 'Vitamina D', 'Vitamina K'];
 const NOTE_SHEET   = 'Note';
-const NOTE_HEADERS = ['Data','Ora','Nota','Evasa il','Ordine','ID'];
+const NOTE_HEADERS = ['Data','Ora','Nota','Evasa il','Ordine','Risposta','ID'];
 // "2026-12-03" oppure "3/12/2026" (riga modificata a mano) → ISO; altro → ''
 function parseIsoDate(v) {
   v = String(v || '').trim();
@@ -3052,20 +3054,29 @@ function parseIsoDate(v) {
   return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
 }
 function optOrd(v) { const n = parseInt(String(v ?? '').trim(), 10); return isNaN(n) ? null : n; }
-// Schede "Note" create prima della colonna Ordine (Data, Ora, Nota, Evasa il, ID): inserisce la colonna prima di ID
+// Schede "Note" di versioni precedenti: inserisce prima di ID le colonne mancanti
+// (Ordine e/o Risposta), che sono sempre le ultime prima di ID
 async function migrateNoteSheet() {
   const sid = S.sheetId, flag = sk('ms_note_cols', sid);
-  if (LS.get(flag) === '6') return;
+  if (LS.get(flag) === '7') return;
   const base = `https://sheets.googleapis.com/v4/spreadsheets/${sid}`;
   const r = await gFetch(`${base}/values/${NOTE_SHEET}!A1:Z1`);
   const h = (r.values || [])[0] || [];
-  if (!h.includes('Ordine') && h[4] === 'ID') {
+  const idIdx = h.indexOf('ID'), tail = NOTE_HEADERS.slice(4, -1);
+  const missing = tail.filter(x => !h.includes(x));
+  // solo se mancano le ultime colonne in ordine (layout noto): ID in colonna 5 (E) o 6 (F)
+  if (idIdx >= 4 && missing.length && missing.join() === tail.slice(tail.length - missing.length).join() && idIdx === NOTE_HEADERS.length - 1 - missing.length) {
     await gFetch(`${base}:batchUpdate`, { method:'POST', body: JSON.stringify({ requests:[
-      { insertDimension:{ range:{ sheetId:S.noteGid, dimension:'COLUMNS', startIndex:4, endIndex:5 }, inheritFromBefore:true } },
+      { insertDimension:{ range:{ sheetId:S.noteGid, dimension:'COLUMNS', startIndex:idIdx, endIndex:idIdx + missing.length }, inheritFromBefore:true } },
     ]})});
-    await gFetch(`${base}/values/${NOTE_SHEET}!E1?valueInputOption=RAW`, { method:'PUT', body: JSON.stringify({ values:[['Ordine']] }) });
+    const c0 = String.fromCharCode(65 + idIdx), c1 = String.fromCharCode(64 + idIdx + missing.length);
+    await gFetch(`${base}/values/${NOTE_SHEET}!${c0}1:${c1}1?valueInputOption=RAW`, { method:'PUT', body: JSON.stringify({ values:[missing] }) });
   }
-  LS.set(flag, '6');
+  LS.set(flag, '7');
+}
+// Righe aggiunte da versioni precedenti dell'app dopo la migrazione: ID ancora in colonna F (senza Risposta)
+function fixNoteRow(x) {
+  return x.length === 6 && /^r[0-9a-z]{6,}$/.test(x[5] || '') ? [...x.slice(0,5), '', x[5]] : x;
 }
 
 // Schede "Poppate" di versioni precedenti: inserisce prima di ID le colonne mancanti
@@ -3231,8 +3242,9 @@ const QT = {
   note: {
     sheet:NOTE_SHEET, headers:NOTE_HEADERS, gidKey:'ms_ngid', qKey:'ms_note_queue',
     name:'note', key:'notes', gidProp:'noteGid', syncId:'note-sync', noun:['nota','note'], flushing:false,
-    row:   n => [localDate(n.ts), localTime(n.ts).slice(0,5), n.testo || '', n.evasa || '', n.ord ?? '', n.id],
-    parse: x => ({ id:x[5], ts:tsFrom(x[0], x[1]), testo:x[2] || '', evasa:parseIsoDate(x[3]), ord:optOrd(x[4]) }),
+    row:   n => [localDate(n.ts), localTime(n.ts).slice(0,5), n.testo || '', n.evasa || '', n.ord ?? '', n.risposta || '', n.id],
+    parse: x => ({ id:x[6], ts:tsFrom(x[0], x[1]), testo:x[2] || '', evasa:parseIsoDate(x[3]), ord:optOrd(x[4]), risposta:x[5] || '' }),
+    fix:   fixNoteRow,
     migrate: () => migrateNoteSheet(),
   },
 };
@@ -4205,7 +4217,7 @@ function addNote() {
   const el = document.getElementById('n-text'), testo = (el?.value || '').trim();
   if (!testo) { toast('Scrivi il testo della nota', 'err'); el?.focus(); return; }
   const top = S.notes.reduce((m, n) => Math.max(m, n.ord ?? 0), 0);
-  qtAdd(QT.note, { id:newRowId(), ts:Date.now(), testo, evasa:'', ord: top ? top + 1 : null });   // in cima all'elenco
+  qtAdd(QT.note, { id:newRowId(), ts:Date.now(), testo, evasa:'', ord: top ? top + 1 : null, risposta:'' });   // in cima all'elenco
   toast('📝 Nota salvata', 'ok');
   S.noteTab = 'open';
   renderNotes();
@@ -4238,6 +4250,7 @@ function renderNotes() {
       <div class="note-head">🗓 Scritta il ${fmtNoteTs(n.ts)}</div>
       <div class="note-text">${esc(n.testo)}</div>
       ${n.evasa ? `<div class="note-ev">✅ Evasa il ${fmtDate(n.evasa)}</div>` : ''}
+      ${n.risposta ? `<div class="note-ans"><b>💬 Risposta</b>${esc(n.risposta)}</div>` : ''}
       <div class="note-actions">
         ${n.evasa
           ? `<button class="note-act" onclick="reopenNote('${esc(n.id)}')">↩︎ Riapri</button>`
@@ -4277,7 +4290,7 @@ function renderNotes() {
     ${reorder ? `<div class="em-hint" style="font-size:12px;color:var(--muted);text-align:center;margin-bottom:10px">Trascina ⠿ col dito (o usa ▲▼) per avvicinare le note sullo stesso argomento</div>` : ''}` : ''}
     ${items || empty}
     <div class="alert info" style="margin-top:10px">
-      📊 Annota qui dubbi e osservazioni da riferire a ostetrica o pediatra; evadile quando ne hai parlato. Sono salvate nel foglio <b>Note</b> del tuo Google Sheets, con la data in cui le hai scritte e quella in cui le hai evase.
+      📊 Annota qui dubbi e osservazioni da riferire a ostetrica o pediatra; evadile quando ne hai parlato. Sono salvate nel foglio <b>Note</b> del tuo Google Sheets, con la data in cui le hai scritte e quella in cui le hai evase. Quando evadi una nota puoi scrivere la risposta ricevuta; per aggiungerla o correggerla dopo usa ✏️.
     </div>
     <div style="height:10px"></div>`);
 
@@ -4316,6 +4329,10 @@ async function saveNote(n, okMsg, btn) {
 
 // ── Modifica ──
 let editNoteId = null;
+function noteAnswerField(id, n) {
+  return `<label class="f-label">Risposta ricevuta (facoltativa)</label>
+    <textarea class="f-input" id="${id}" rows="4" placeholder="es. È normale, tenerlo dritto 20 minuti dopo la poppata…" style="resize:vertical;margin-bottom:12px">${esc(n.risposta || '')}</textarea>`;
+}
 function editNote(id) {
   if (noteBusy()) return;
   const n = S.notes.find(x => x.id === id);
@@ -4326,6 +4343,7 @@ function editNote(id) {
     <div class="em-hint">Scritta il ${fmtNoteTs(n.ts)}</div>
     <label class="f-label">Nota</label>
     <textarea class="f-input" id="ne-text" rows="5" style="resize:vertical;margin-bottom:12px">${esc(n.testo)}</textarea>
+    ${n.evasa || n.risposta ? noteAnswerField('ne-ans', n) : ''}
     <button class="btn btn-primary" id="ne-save" onclick="saveEditNote()">Salva modifiche</button>
     <button class="btn btn-ghost" onclick="closeEditModal()">Annulla</button>`;
   document.getElementById('edit-modal').classList.add('show');
@@ -4336,10 +4354,11 @@ function saveEditNote() {
   if (noteBusy()) return;
   const testo = document.getElementById('ne-text').value.trim();
   if (!testo) { toast('La nota non può essere vuota', 'err'); return; }
-  saveNote({ ...old, testo }, 'Nota aggiornata', document.getElementById('ne-save'));
+  const ans = document.getElementById('ne-ans');   // presente solo per le note evase o con una risposta
+  saveNote({ ...old, testo, ...(ans ? { risposta: ans.value.trim() } : {}) }, 'Nota aggiornata', document.getElementById('ne-save'));
 }
 
-// ── Evasione: con chi è stata condivisa e quando ──
+// ── Evasione: quando se n'è parlato e la risposta ricevuta (facoltativa) ──
 function evadeNote(id) {
   if (noteBusy()) return;
   const n = S.notes.find(x => x.id === id);
@@ -4350,6 +4369,7 @@ function evadeNote(id) {
     <div class="note-text" style="margin-bottom:14px;max-height:30vh;overflow-y:auto">${esc(n.testo)}</div>
     <label class="f-label">Ne ho parlato il giorno</label>
     <input type="date" class="f-input" id="nv-date" value="${localDate(Date.now())}" min="${localDate(n.ts)}" max="${localDate(Date.now())}" style="margin-bottom:12px">
+    ${noteAnswerField('nv-ans', n)}
     <button class="btn btn-primary" id="nv-save" onclick="saveEvadeNote()">Segna come evasa</button>
     <button class="btn btn-ghost" onclick="closeEditModal()">Annulla</button>`;
   document.getElementById('edit-modal').classList.add('show');
@@ -4362,7 +4382,7 @@ function saveEvadeNote() {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { toast('Indica il giorno', 'err'); return; }
   if (d > localDate(Date.now())) { toast('Il giorno è nel futuro', 'err'); return; }
   if (d < localDate(old.ts)) { toast('Il giorno è prima di quando hai scritto la nota', 'err'); return; }
-  saveNote({ ...old, evasa:d }, '✅ Nota evasa', document.getElementById('nv-save'));
+  saveNote({ ...old, evasa:d, risposta: document.getElementById('nv-ans').value.trim() }, '✅ Nota evasa', document.getElementById('nv-save'));
 }
 function reopenNote(id) {
   if (noteBusy()) return;

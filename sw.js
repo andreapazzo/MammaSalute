@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mammasalute-v23'; // v23: crescita, peso diviso per luogo della pesata con variazioni dalla nascita e tendenza. v22: peso del giorno nelle poppate = ultimo peso dopo meno primo peso prima. v21: doppia pesata (peso prima/dopo) nelle poppate, anche su più poppate ravvicinate. v20: sintesi delle note con Gemini (chiave facoltativa, condivisa nel foglio, scheda Sintesi). v19: riepilogo giornaliero delle poppate e pausa salvata nelle poppate. v18: nessun limite di lunghezza sulle note
+const CACHE_NAME = 'mammasalute-v24'; // v24: risposta ricevuta nelle note evase. v23: crescita, peso diviso per luogo della pesata con variazioni dalla nascita e tendenza. v22: peso del giorno nelle poppate = ultimo peso dopo meno primo peso prima. v21: doppia pesata (peso prima/dopo) nelle poppate, anche su più poppate ravvicinate. v20: sintesi delle note con Gemini (chiave facoltativa, condivisa nel foglio, scheda Sintesi). v19: riepilogo giornaliero delle poppate e pausa salvata nelle poppate. v18: nessun limite di lunghezza sulle note
 const STATIC_ASSETS = [
   './',
   'index.html',
