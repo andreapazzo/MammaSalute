@@ -4806,7 +4806,7 @@ function renderSettings() {
           <label class="f-label" for="gain-max">Max (g)</label>
           <input type="text" inputmode="numeric" class="f-input" id="gain-max" value="${weekGoal().max}" onkeydown="if(event.key==='Enter')saveWeekGoal()">
         </div>
-        <button class="btn btn-primary" style="width:auto;padding:0 16px" onclick="saveWeekGoal()">Salva</button>
+        <button class="btn btn-primary" style="width:auto;padding:0 16px;height:48px" onclick="saveWeekGoal()">Salva</button>
       </div>
     </div>` : ''}
 
@@ -4889,7 +4889,7 @@ function saveWeekGoal() {
   const [a, b] = ['gain-min','gain-max'].map(id => document.getElementById(id).value.trim());
   const ok = v => /^\d{1,4}$/.test(v) && Number(v) > 0;
   if (a || b) {
-    if (!ok(a) || !ok(b)) { toast('Inserisci minimo e massimo in grammi (es. 125 e 150)', 'err'); return; }
+    if (!ok(a) || !ok(b)) { toast('Scrivi min e max in grammi', 'err'); return; }
     if (Number(a) > Number(b)) { toast('Il minimo non può superare il massimo', 'err'); return; }
   }
   setPref('gain_min', a);
