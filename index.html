@@ -568,7 +568,7 @@ const S = {
   chrome: false,      // true quando l'utente è dentro l'app (mostra selettore modalità e ⚙️)
   diap: [],           // [{id,ts,tipo,note}] — cambi pannolino (ts epoch ms, tipo pipi|cacca|entrambi), ordinati per ts
   diapGid: null,      // sheetId (gid) del foglio "Pannolini"
-  growth: [],         // [{id,date,peso,altezza,note}] — crescita bimbo (peso kg / altezza cm, ognuno nullable)
+  growth: [],         // [{id,date,peso,altezza,cranio,note,luogo}] — crescita bimbo (peso kg / altezza e circonferenza cranio cm, ognuno nullable)
   growthGid: null,    // sheetId (gid) del foglio "Crescita"
   growthTab: 'peso',
   feeds: [],          // [{id,ts,tipo,min,ml,note}] — poppate (tipo sx|dx|bib, min/ml facoltativi), ordinate per ts
@@ -2259,12 +2259,12 @@ function renderContractions() {
 // ═══════════════════════════════════════════════════════════════
 // SEZIONE BIMBO — attivabile da Impostazioni. Due schede nello stesso file:
 //  · "Pannolini" (un tap = una riga; coda locale come per le contrazioni)
-//  · "Crescita"  (peso e/o altezza del bimbo)
+//  · "Crescita"  (peso, altezza e/o circonferenza del cranio del bimbo)
 // ═══════════════════════════════════════════════════════════════
 const DIAP_SHEET     = 'Pannolini';
 const DIAP_HEADERS   = ['Data','Ora','Tipo','Note','ID'];
 const GROWTH_SHEET   = 'Crescita';
-const GROWTH_HEADERS = ['Data','Peso (kg)','Altezza (cm)','Note','Luogo','ID'];
+const GROWTH_HEADERS = ['Data','Peso (kg)','Altezza (cm)','Note','Luogo','Circonferenza cranio (cm)','ID'];
 // Dove è stata fatta la misurazione (obbligatorio sulle nuove; nel foglio va l'etichetta)
 const GROWTH_PLACES = {
   ospedale:    { label:'Ospedale',    ico:'🏥' },
@@ -2351,21 +2351,25 @@ function growthWeightSeries() {
   }).filter(Boolean);
   return { birth, series };
 }
-function growthRow(e) { return [e.date, e.peso ?? '', e.altezza ?? '', e.note || '', GROWTH_PLACES[e.luogo]?.label || '', e.id]; }
-// Schede "Crescita" create prima della colonna Luogo (Data, Peso, Altezza, Note, ID): inserisce la colonna prima di ID
+function growthRow(e) { return [e.date, e.peso ?? '', e.altezza ?? '', e.note || '', GROWTH_PLACES[e.luogo]?.label || '', e.cranio ?? '', e.id]; }
+// Schede "Crescita" create prima delle colonne Luogo e/o Circonferenza cranio: inserisce quelle mancanti prima di ID
 async function migrateGrowthSheet() {
   const sid = S.sheetId, flag = sk('ms_growth_cols', sid);
-  if (LS.get(flag) === '6') return;
+  if (LS.get(flag) === '7') return;
   const base = `https://sheets.googleapis.com/v4/spreadsheets/${sid}`;
   const r = await gFetch(`${base}/values/${GROWTH_SHEET}!A1:Z1`);
   const h = (r.values || [])[0] || [];
-  if (!h.includes('Luogo') && h[4] === 'ID') {
+  const idIdx = h.indexOf('ID'), tail = GROWTH_HEADERS.slice(4, -1);
+  const missing = tail.filter(x => !h.includes(x));
+  // solo layout noti: ID in colonna E (mancano entrambe) o F (manca solo il cranio)
+  if (missing.length && idIdx === GROWTH_HEADERS.length - 1 - missing.length && missing.join() === tail.slice(-missing.length).join()) {
     await gFetch(`${base}:batchUpdate`, { method:'POST', body: JSON.stringify({ requests:[
-      { insertDimension:{ range:{ sheetId:S.growthGid, dimension:'COLUMNS', startIndex:4, endIndex:5 }, inheritFromBefore:true } },
+      { insertDimension:{ range:{ sheetId:S.growthGid, dimension:'COLUMNS', startIndex:idIdx, endIndex:idIdx + missing.length }, inheritFromBefore:true } },
     ]})});
-    await gFetch(`${base}/values/${GROWTH_SHEET}!E1?valueInputOption=RAW`, { method:'PUT', body: JSON.stringify({ values:[['Luogo']] }) });
+    const c0 = String.fromCharCode(65 + idIdx), c1 = String.fromCharCode(64 + idIdx + missing.length);
+    await gFetch(`${base}/values/${GROWTH_SHEET}!${c0}1:${c1}1?valueInputOption=RAW`, { method:'PUT', body: JSON.stringify({ values:[missing] }) });
   }
-  LS.set(flag, '6');
+  LS.set(flag, '7');
 }
 const BABY_COLOR     = { red:.31, green:.506, blue:.651 };
 const DIAP = {
@@ -2667,7 +2671,7 @@ async function flushGrowthQueue() {
     if (S.growthGid == null) await ensureGrowthSheet();
     if (S.sheetId !== sid) return;
     await gFetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${GROWTH_SHEET}!A:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      `https://sheets.googleapis.com/v4/spreadsheets/${sid}/values/${GROWTH_SHEET}!A:G:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
       { method:'POST', quiet401:true, body: JSON.stringify({ values: q.map(growthRow) }) }
     );
     const sent = new Set(q.map(e => e.id));
@@ -2692,16 +2696,25 @@ function updateGrowthSync() {
     : `⏳ ${n} misurazion${n>1?'i':'e'} solo sul telefono: ${n>1?'verranno inviate':'verrà inviata'} al foglio quando ti ricolleghi`;
 }
 
+// Righe aggiunte da versioni precedenti dell'app dopo la migrazione: ID ancora in colonna E (senza Luogo)
+// o in colonna F (senza Circonferenza cranio)
+function fixGrowthRow(x) {
+  const isId = v => /^r[0-9a-z]{6,}$/.test(v || '');
+  if (x.length === 5 && isId(x[4])) return [...x.slice(0,4), '', '', x[4]];
+  if (x.length === 6 && isId(x[5])) return [...x.slice(0,5), '', x[5]];
+  return x;
+}
+
 async function loadGrowth() {
-  const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${GROWTH_SHEET}!A2:F5000`);
+  const r = await gFetch(`https://sheets.googleapis.com/v4/spreadsheets/${S.sheetId}/values/${GROWTH_SHEET}!A2:G5000`);
   S.growth = (r.values || [])
-    // riga scritta da una versione precedente dell'app (ID in colonna E, senza Luogo)
-    .map(x => (!x[5] && /^r[a-z0-9]{6,}$/.test(x[4] || '') && !parsePlace(x[4])) ? [x[0], x[1], x[2], x[3], '', x[4]] : x)
-    .filter(x => x[0] && x[5] && (x[1] || x[2]))
+    .map(fixGrowthRow)
+    .filter(x => x[0] && x[6] && (x[1] || x[2] || x[5]))
     .map(x => ({
-      id: x[5], date: parseIsoDate(x[0]) || x[0],
+      id: x[6], date: parseIsoDate(x[0]) || x[0],
       peso:    x[1] ? (parseNum(x[1]) || null) : null,
       altezza: x[2] ? (parseNum(x[2]) || null) : null,
+      cranio:  x[5] ? (parseNum(x[5]) || null) : null,
       note: x[3] || '',
       luogo: parsePlace(x[4]),
     }))
@@ -2712,7 +2725,7 @@ async function loadGrowth() {
 // Legge e valida i campi del form (prefisso 'g' = nuova misurazione, 'ge' = modifica). null se non validi.
 function readGrowthForm(prefix) {
   const v = id => document.getElementById(`${prefix}-${id}`)?.value?.trim() || '';
-  const date = v('date'), pesoRaw = v('peso'), altRaw = v('alt'), note = v('note'), luogo = pickedPlace(prefix);
+  const date = v('date'), pesoRaw = v('peso'), altRaw = v('alt'), crRaw = v('cranio'), note = v('note'), luogo = pickedPlace(prefix);
   if (!date) { toast('Inserisci la data','err'); return null; }
   if (date > localDate(Date.now())) { toast('La data è nel futuro','err'); return null; }
   let peso = pesoRaw ? parseNum(pesoRaw) : null;
@@ -2720,22 +2733,23 @@ function readGrowthForm(prefix) {
   if (peso != null && peso > 100) peso = Math.round(peso) / 1000;   // inserito in grammi (es. 3450)
   const alt = altRaw ? parseNum(altRaw) : null;
   if (altRaw && (isNaN(alt) || alt <= 0)) { toast('Altezza non valida','err'); return null; }
-  if (peso == null && alt == null) { toast('Inserisci almeno peso o altezza','err'); return null; }
+  const cranio = crRaw ? parseNum(crRaw) : null;
+  if (crRaw && (isNaN(cranio) || cranio <= 0)) { toast('Circonferenza del cranio non valida','err'); return null; }
+  if (peso == null && alt == null && cranio == null) { toast('Inserisci almeno un valore tra peso, altezza e cranio','err'); return null; }
   if (!luogo) { toast('Indica dove è stata fatta la misurazione','err'); return null; }
-  return { date, peso, altezza:alt, note, luogo };
+  return { date, peso, altezza:alt, cranio, note, luogo };
 }
 
 async function saveGrowth() {
   if (S.saving) return;
   const f = readGrowthForm('g');
   if (!f) return;
-  const peso = f.peso;
 
   const e = { id:newRowId(), ...f };
   setGrowthQueue([...growthQueue(), e]);   // prima in coda locale: non si perde mai
   S.growth.push(e);
   S.growth.sort((a,b) => a.date.localeCompare(b.date));
-  S.growthTab = peso != null ? 'peso' : 'altezza';
+  S.growthTab = GROWTH_TABS.find(t => f[t] != null);
   toast(tokenValid() ? '✓ Salvato' : '✓ Salvato sul telefono', 'ok');
   renderGrowth();
   flushGrowthQueue();
@@ -2749,7 +2763,7 @@ function askDeleteGrowth(id) {
     const q = growthQueue();
     if (q.some(e => e.id === id)) { setGrowthQueue(q.filter(e => e.id !== id)); return; }   // mai arrivata su Sheets
     if (S.growthGid == null) await ensureGrowthSheet();
-    await deleteRowById(GROWTH_SHEET, S.growthGid, 'F', id);
+    await deleteRowById(GROWTH_SHEET, S.growthGid, 'G', id);
   })()
     .then(() => { S.growth = S.growth.filter(x => x.id !== id); toast('Eliminata','ok'); if (S.screen==='growth') renderGrowth(); })
     .catch(e => toast('Errore: ' + e.message, 'err'));
@@ -2776,6 +2790,10 @@ function editGrowth(id) {
         <label class="f-label">Altezza (cm)</label>
         <input type="text" inputmode="decimal" class="f-input" id="ge-alt" value="${r.altezza != null ? String(r.altezza).replace('.', ',') : ''}" placeholder="es. 52">
       </div>
+    </div>
+    <div class="field">
+      <label class="f-label">Circonferenza cranio (cm, opzionale)</label>
+      <input type="text" inputmode="decimal" class="f-input" id="ge-cranio" value="${r.cranio != null ? String(r.cranio).replace('.', ',') : ''}" placeholder="es. 35,5">
     </div>
     <div class="field">
       <label class="f-label">Dove</label>
@@ -2809,7 +2827,7 @@ async function saveEditGrowth() {
   btn.disabled = true; btn.textContent = 'Salvataggio…';
   try {
     if (S.growthGid == null) await ensureGrowthSheet();
-    if (!await updateRowById(GROWTH_SHEET, 'F', e.id, growthRow(e))) {
+    if (!await updateRowById(GROWTH_SHEET, 'G', e.id, growthRow(e))) {
       S.growth = S.growth.filter(x => x.id !== e.id);
       closeEditModal();
       toast('La misurazione non esiste più nel foglio', 'err');
@@ -2827,14 +2845,20 @@ async function saveEditGrowth() {
 }
 
 // ── SCREEN: Crescita ────────────────────────────────────────────
-const GROWTH_TABS = ['peso','altezza'];
+const GROWTH_TABS = ['peso','altezza','cranio'];
+// Misure in cm: stesso grafico e stesso riepilogo (il peso ha la sua sezione divisa per luogo)
+const GROWTH_CM = {
+  altezza: { ico:'📏', ttl:'Altezza (cm)',              di:'altezza',                  color:'#4E7A5A' },
+  cranio:  { ico:'👶', ttl:'Circonferenza cranio (cm)', di:'circonferenza del cranio', color:'#B0683A' },
+};
 
 function renderGrowth() {
   destroyCharts();
   const g = S.growth;
-  const pesoD = g.filter(r => r.peso != null), altD = g.filter(r => r.altezza != null);
+  const pesoD = g.filter(r => r.peso != null), altD = g.filter(r => r.altezza != null), crD = g.filter(r => r.cranio != null);
   const wL = pesoD[pesoD.length-1];
   const hL = altD[altD.length-1];
+  const cL = crD[crD.length-1];
   const name = babyName(), age = babyAge();
   const pill = 'background:rgba(255,255,255,.2);color:#fff';
 
@@ -2853,18 +2877,17 @@ function renderGrowth() {
   }
 
   const sectionHtml = tab => {
-    const isP = tab === 'peso', data = isP ? pesoD : altD;
+    const isP = tab === 'peso', m = GROWTH_CM[tab], data = { peso:pesoD, altezza:altD, cranio:crD }[tab];
     if (data.length < 2) {
-      return `<div class="empty" style="padding:24px"><div class="ei">${isP?'⚖️':'📏'}</div><p>Servono almeno 2 misurazioni di ${isP?'peso':'altezza'}<br>per visualizzare il grafico.</p></div>`;
+      return `<div class="empty" style="padding:24px"><div class="ei">${isP?'⚖️':m.ico}</div><p>Servono almeno 2 misurazioni di ${isP?'peso':m.di}<br>per visualizzare il grafico.</p></div>`;
     }
     if (isP) return growthWeightSection(WS);
     const f = data[0], l = data[data.length-1];
-    const diff = isP ? `${l.peso>=f.peso?'+':''}${Math.round((l.peso-f.peso)*1000).toLocaleString('it-IT')} g`
-                     : `${l.altezza>=f.altezza?'+':''}${fmtNum(l.altezza-f.altezza)} cm`;
-    const val = r => isP ? fmtKg(r.peso) + ' kg' : fmtNum(r.altezza) + ' cm';
+    const diff = `${l[tab]>=f[tab]?'+':''}${fmtNum(l[tab]-f[tab])} cm`;
+    const val = r => fmtNum(r[tab]) + ' cm';
     return `
       <div class="chart-card">
-        <div class="chart-ttl">${isP ? 'Peso (kg)' : 'Altezza (cm)'}</div>
+        <div class="chart-ttl">${m.ttl}</div>
         <canvas id="c-g-${tab}" height="210"></canvas>
       </div>
       <div class="sum-grid">
@@ -2879,6 +2902,7 @@ function renderGrowth() {
     const parts = [
       r.peso != null ? fmtKg(r.peso) + ' kg' : '',
       r.altezza != null ? `<span style="color:var(--sage-dk)">${fmtNum(r.altezza)} cm</span>` : '',
+      r.cranio != null ? `<span style="color:${GROWTH_CM.cranio.color};white-space:nowrap">cranio ${fmtNum(r.cranio)} cm</span>` : '',
     ].filter(Boolean).join(' &nbsp;·&nbsp; ');
     const a = babyAge(r.date);
     const sub = [placeHtml(r.luogo), a, r.note ? '📝 ' + esc(r.note) : '', pending.has(r.id) ? '⏳ da sincronizzare' : ''].filter(Boolean).join(' · ');
@@ -2904,7 +2928,8 @@ function renderGrowth() {
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
         ${wL ? `<span class="pill" style="${pill}">⚖️ ${fmtKg(wL.peso)} kg</span>` : ''}
         ${hL ? `<span class="pill" style="${pill}">📏 ${fmtNum(hL.altezza)} cm</span>` : ''}
-        ${!wL && !hL ? `<span style="color:rgba(255,255,255,.7);font-size:13px">Nessuna misurazione ancora</span>` : ''}
+        ${cL ? `<span class="pill" style="${pill}">👶 cranio ${fmtNum(cL.cranio)} cm</span>` : ''}
+        ${!wL && !hL && !cL ? `<span style="color:rgba(255,255,255,.7);font-size:13px">Nessuna misurazione ancora</span>` : ''}
       </div>
       ${wL ? `<p style="color:rgba(255,255,255,.7);font-size:12px">Peso: ${wSub}</p>` : ''}
     </div>
@@ -2926,6 +2951,10 @@ function renderGrowth() {
         </div>
       </div>
       <div class="field">
+        <label class="f-label">Circonferenza cranio (cm, opzionale)</label>
+        <input type="text" inputmode="decimal" class="f-input" id="g-cranio" placeholder="es. 35,5">
+      </div>
+      <div class="field">
         <label class="f-label">Dove</label>
         ${placeButtons('g', '')}
       </div>
@@ -2942,6 +2971,7 @@ function renderGrowth() {
     <div class="tabs" id="g-tabs">
       <button class="tab-btn ${S.growthTab==='peso'?'active':''}"    onclick="switchGrowthTab('peso')">⚖️ Peso</button>
       <button class="tab-btn ${S.growthTab==='altezza'?'active':''}" onclick="switchGrowthTab('altezza')">📏 Altezza</button>
+      <button class="tab-btn ${S.growthTab==='cranio'?'active':''}"  onclick="switchGrowthTab('cranio')">👶 Cranio</button>
     </div>
     ${GROWTH_TABS.map(t => `<div id="g-section-${t}" style="display:${S.growthTab===t?'block':'none'}">${sectionHtml(t)}</div>`).join('')}
     <div style="font-size:15px;font-weight:700;margin:6px 0 10px">Misurazioni</div>
@@ -3051,20 +3081,19 @@ function buildGrowthChart(tab) {
   const ctx = document.getElementById('c-g-' + tab);
   if (!ctx || !window.Chart) return;
   if (tab === 'peso') return buildGrowthWeightChart();
-  const isP = false;
-  const data = S.growth.filter(r => (isP ? r.peso : r.altezza) != null);
-  const color = isP ? babyAccent() : '#4E7A5A', unit = isP ? ' kg' : ' cm';
+  const m = GROWTH_CM[tab], color = m.color, unit = ' cm';
+  const data = S.growth.filter(r => r[tab] != null);
   babyChart = new Chart(ctx, {
     type:'line',
     data:{ labels: data.map(r => fmtShort(r.date)), datasets:[{
-      label: isP ? 'Peso (kg)' : 'Altezza (cm)',
-      data: data.map(r => isP ? r.peso : r.altezza),
+      label: m.ttl,
+      data: data.map(r => r[tab]),
       borderColor:color, backgroundColor:color+'20',
       borderWidth:2.5, tension:.35, fill:true,
       pointBackgroundColor:color, pointBorderColor:'#fff', pointBorderWidth:2, pointRadius:5,
     }]},
     options:{ ...chartBase,
-      plugins:{ ...chartBase.plugins, tooltip:{ callbacks:{ label:c => (isP ? fmtKg(c.parsed.y) : fmtNum(c.parsed.y)) + unit } } },
+      plugins:{ ...chartBase.plugins, tooltip:{ callbacks:{ label:c => fmtNum(c.parsed.y) + unit } } },
       scales:{ ...chartBase.scales, y:{ ...chartBase.scales.y, ticks:{ ...chartBase.scales.y.ticks, callback:v => Number(v).toLocaleString('it-IT') + unit } } } },
   });
 }
@@ -4750,7 +4779,7 @@ function renderSettings() {
         <div style="flex:1">
           <div style="font-size:15px;font-weight:700">👶 Sezione bimbo</div>
           <div style="font-size:12px;color:var(--muted);line-height:1.5;margin-top:3px">
-            Poppate, cambi pannolino, medicine e crescita (peso e altezza) del bimbo, in una sezione separata.
+            Poppate, cambi pannolino, medicine e crescita (peso, altezza e circonferenza del cranio) del bimbo, in una sezione separata.
             Passi da una all'altra con 🤰 / 👶 in alto. Queste impostazioni sono salvate nel foglio in uso.
           </div>
         </div>
