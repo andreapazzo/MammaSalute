@@ -1,7 +1,7 @@
 # 🌸 MammaSalute
 
 App mobile per monitorare **peso, pressione e circonferenza addominale** durante la gravidanza e **cronometrare le contrazioni**, con sincronizzazione realtime su **Google Sheets**.
-Dopo il parto si può attivare la **sezione bimbo 👶**: poppate, cambi pannolino, medicine, crescita (peso e altezza) del neonato e note da condividere con ostetrica e pediatra.
+Dopo il parto si può attivare la **sezione bimbo 👶**: poppate, cambi pannolino, medicine, crescita (peso, altezza e circonferenza del cranio) del neonato e note da condividere con ostetrica e pediatra.
 
 Nessun server, nessun account da creare: si accede con Google e i dati restano in un foglio di calcolo nel **tuo** Google Drive. Si installa sul telefono come una normale app (PWA).
 
@@ -35,7 +35,7 @@ Aprila dal browser del telefono (Chrome su Android) e scegli **"Aggiungi a scher
     <td align="center"><img src="screenshots/12-medicine.png" width="240" alt="Medicine"><br><b>👶 Medicine</b><br><sub>Un tap quando dai fermenti, vitamina D o K: data e ora finiscono nel foglio <i>Medicine</i>, con lo stato di oggi.</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="screenshots/13-crescita.png" width="240" alt="Crescita"><br><b>👶 Crescita</b><br><sub>Peso e/o altezza del bimbo con grafico dell'andamento e incremento in grammi.</sub></td>
+    <td align="center"><img src="screenshots/13-crescita.png" width="240" alt="Crescita"><br><b>👶 Crescita</b><br><sub>Peso, altezza e/o circonferenza del cranio del bimbo con grafico dell'andamento e incremento in grammi.</sub></td>
     <td align="center"><img src="screenshots/14-impostazioni.png" width="240" alt="Impostazioni"><br><b>Impostazioni</b><br><sub>Attiva la sezione bimbo, imposta nome, sesso (azzurro/rosa) e data di nascita; si passa da 🤰 a 👶 in alto.</sub></td>
     <td align="center"><img src="screenshots/15-impostazioni-medicine.png" width="240" alt="Configurazione medicine"><br><b>Medicine da dare</b><br><sub>Aggiungi, togli e riordina le medicine del bimbo che compaiono come pulsanti.</sub></td>
   </tr>
@@ -182,7 +182,7 @@ python3 -m http.server 8080
   - 🍼 **Poppate** — seno sinistro, seno destro o biberon, con durata in minuti (seno) o ml (biberon) facoltativi; propone il seno opposto all'ultimo usato, timer con pausa/riprendi (le pause non contano nella durata), poppate già inserite modificabili (✏️: tipo, giorno, orario, durata/ml, note), conteggi del giorno e grafico ultimi 7 giorni. Salvate nel foglio `Poppate`, con coda locale offline
   - 💊 **Medicine** — medicine configurabili da Impostazioni (di default fermenti lattici, vitamina D, vitamina K): un tap registra la somministrazione con data e ora, con lo stato "data oggi / non ancora". Salvate nel foglio `Medicine`, con coda locale offline
   - 🧷 **Pannolini** — un tap per pipì, cacca o entrambi (anche con orario diverso da "adesso"), conteggi del giorno, tempo dall'ultimo cambio, grafico ultimi 7 giorni. Salvati nel foglio `Pannolini`, con coda locale offline come le contrazioni
-  - 📏 **Crescita** — peso (kg o grammi) e/o altezza, con il luogo della misurazione (ospedale, consultorio, pediatra, casa) e modificabili dopo l'inserimento; grafico dell'andamento e, per ogni luogo, variazione di peso negli ultimi 7 giorni confrontata con l'obiettivo settimanale (minimo e massimo configurabili da Impostazioni, di default 125–150 g), salvati nel foglio `Crescita`, con coda locale offline
+  - 📏 **Crescita** — peso (kg o grammi), altezza e/o circonferenza del cranio (ogni valore è facoltativo, ne basta uno), con il luogo della misurazione (ospedale, consultorio, pediatra, casa) e modificabili dopo l'inserimento; grafico dell'andamento e, per ogni luogo, variazione di peso negli ultimi 7 giorni confrontata con l'obiettivo settimanale (minimo e massimo configurabili da Impostazioni, di default 125–150 g), salvati nel foglio `Crescita`, con coda locale offline
   - 📝 **Note** — dubbi e osservazioni da riferire all'ostetrica o al pediatra, ognuna con la data in cui è stata scritta; modificabili (✏️) ed eliminabili (🗑). Le note aperte si possono inviare in un colpo solo (📤, es. WhatsApp o email) e, una volta condivise, si **evadono** indicando il giorno e, se si vuole, la **risposta** ricevuta (modificabile anche dopo con ✏️; le note si possono riaprire). Con ↕️ **Riordina** le note da condividere si trascinano col dito dalla maniglia ⠿ (o si spostano con le frecce ▲▼), per tenere vicine quelle sullo stesso argomento (es. le poppate). Salvate nel foglio `Note`, con coda locale offline
   - Nome, sesso e data di nascita (opzionali): la sezione è azzurra per un maschio e rosa per una femmina, e l'età del bimbo compare accanto ai dati
 - ✅ Sync realtime Google Sheets

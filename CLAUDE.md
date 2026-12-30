@@ -147,12 +147,13 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
 - **Bimbo: Pannolini** — tab `Pannolini` (`DIAP_HEADERS`: `Data, Ora, Tipo, Note, ID`; Tipo is `Pipì`, `Cacca`
   or `Pipì + Cacca`, parsed back by `parseTipo`). One tap = one entry; same offline-queue pattern as contractions
   (`ms_diap_queue`, `flushDiapQueue()`, gid cached in `ms_dgid`).
-- **Bimbo: Crescita** — tab `Crescita` (`GROWTH_HEADERS`: `Data, Peso (kg), Altezza (cm), Note, Luogo, ID`, gid in
-  `ms_ggid`), with its own offline queue like Rilevamenti (`ms_growth_queue`, `flushGrowthQueue()`, status row
+- **Bimbo: Crescita** — tab `Crescita` (`GROWTH_HEADERS`: `Data, Peso (kg), Altezza (cm), Note, Luogo,
+  Circonferenza cranio (cm), ID`, gid in `ms_ggid`; peso/altezza/cranio each nullable, at least one required), with its own offline queue like Rilevamenti (`ms_growth_queue`, `flushGrowthQueue()`, status row
   `#growth-sync`; flushed by `flushBabyQueues()`; edits of a still-queued entry are applied in the queue). `Luogo` is mandatory on new/edited entries (`GROWTH_PLACES`:
   ospedale/consultorio/pediatra/casa, the sheet stores the label, `parsePlace` reads it back; picker `placeButtons`).
-  Tabs from before the `Luogo` column get it inserted before ID by `migrateGrowthSheet()` (run by `ensureGrowthSheet`,
-  done-flag `ms_growth_cols:<sid>`); `loadGrowth()` also tolerates rows appended by older app versions (ID in col E).
+  Tabs missing the `Luogo` and/or `Circonferenza cranio (cm)` columns get them inserted before ID by `migrateGrowthSheet()` (run by
+  `ensureGrowthSheet`, done-flag `ms_growth_cols:<sid>` = `'7'`); `fixGrowthRow()` reads rows appended by older app versions (ID in col E or F).
+  Altezza and cranio share the same simple chart/summary, configured by `GROWTH_CM`.
   The weight chart (`buildGrowthWeightChart()`, linear x axis in days via `growthDay`/`growthIso`) has one series per place
   (`growthWeightSeries()`, colours `PLACE_COLORS`, rows without a place = "Luogo non indicato") because each scale has its own
   tare; the first hospital weight is the birth weight: the other series start from it (dashed, faded segment) and every
