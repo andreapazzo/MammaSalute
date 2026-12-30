@@ -2301,8 +2301,13 @@ function linTrend(pts) {
   const slope = pts.reduce((a,p) => a + (p.x-mx)*(p.y-my), 0) / sxx;
   return { slope, at: x => my + slope * (x - mx), x0: pts[0].x, x1: pts[n-1].x };
 }
-// Aumento settimanale di peso indicato dalla pediatra (grammi in 7 giorni)
-const WEEK_GAIN = { min:125, max:150 };
+// Aumento settimanale di peso indicato dalla pediatra (grammi in 7 giorni), modificabile in Impostazioni
+const WEEK_GAIN_DEF = { min:125, max:150 };
+function weekGoal() {
+  const int = k => /^\d+$/.test(pref(k).trim()) ? Number(pref(k)) : 0;
+  const min = int('gain_min'), max = int('gain_max');
+  return min > 0 && max >= min ? { min, max } : { ...WEEK_GAIN_DEF };
+}
 // Variazione negli ultimi 7 giorni di una serie (stessa bilancia), contati dalla sua ultima pesata.
 // Se 7 giorni prima non c'è una pesata, il peso di quel giorno è stimato tra le due vicine (est);
 // se le pesate coprono meno di 7 giorni dà la variazione disponibile (days < 7).
@@ -2321,14 +2326,14 @@ function weekGainHtml(s, birth) {
   const w = weekGain(s.xy);
   if (!w) return '';
   const range = `${fmtShort(growthIso(w.from))} – ${fmtShort(growthIso(w.to))}`;
-  const goal = `obiettivo ${WEEK_GAIN.min}–${WEEK_GAIN.max} g a settimana`;
+  const G = weekGoal(), goal = `obiettivo ${G.min}–${G.max} g a settimana`;
   const line = (txt, cls, note) => `<div class="gp-week ${cls}">${txt}<small>${note}</small></div>`;
   if (w.days < 7) return line(`Ultimi ${w.days} gg: <b>${fmtGDiff(w.g)}</b>`, '', `${range} · servono 7 gg di pesate qui per il confronto con l'${goal}`);
   const est = w.est ? ' · stima: nessuna pesata qui 7 gg prima' : '';
   // con la pesata della nascita di mezzo c'è il calo dei primi giorni: niente confronto
   if (birth && s.key === 'ospedale' && w.base === growthDay(birth.date))
     return line(`Ultimi 7 gg: <b>${w.est ? '≈' : ''}${fmtGDiff(w.g)}</b>`, '', `${range}${est} · parte dalla nascita, non confrontato con l'obiettivo`);
-  const [cls, txt] = w.g < WEEK_GAIN.min ? ['low', "⚠️ sotto l'obiettivo"] : w.g > WEEK_GAIN.max ? ['high', "↑ sopra l'obiettivo"] : ['ok', "✓ nell'obiettivo"];
+  const [cls, txt] = w.g < G.min ? ['low', "⚠️ sotto l'obiettivo"] : w.g > G.max ? ['high', "↑ sopra l'obiettivo"] : ['ok', "✓ nell'obiettivo"];
   return line(`Ultimi 7 gg: <b>${w.est ? '≈' : ''}${fmtGDiff(w.g)}</b> · ${txt}`, cls, `${range} · ${goal}${est}`);
 }
 function growthWeightSeries() {
@@ -4478,6 +4483,8 @@ const PREF_DEFS = [
   ['baby_sex',   'Sesso (M/F)'],
   ['baby_birth', 'Data di nascita (aaaa-mm-gg)'],
   ['meds',       'Medicine (una per riga)'],
+  ['gain_min',   'Aumento di peso settimanale minimo (g)'],
+  ['gain_max',   'Aumento di peso settimanale massimo (g)'],
 ];
 let prefsPushing = false, prefsAgain = false;
 
@@ -4785,6 +4792,26 @@ function renderSettings() {
 
     ${on ? `
     <div class="card" style="margin-bottom:14px">
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px">⚖️ Obiettivo di crescita</div>
+      <div style="font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:10px">
+        Aumento di peso a settimana indicato dalla pediatra. In <b>Crescita</b> viene confrontato con il peso
+        preso negli ultimi 7 giorni in ogni luogo. Lascia vuoti i due campi per tornare a ${WEEK_GAIN_DEF.min}–${WEEK_GAIN_DEF.max} g.
+      </div>
+      <div style="display:flex;gap:8px;align-items:flex-end">
+        <div style="flex:1;min-width:0">
+          <label class="f-label" for="gain-min">Min (g)</label>
+          <input type="text" inputmode="numeric" class="f-input" id="gain-min" value="${weekGoal().min}" onkeydown="if(event.key==='Enter')saveWeekGoal()">
+        </div>
+        <div style="flex:1;min-width:0">
+          <label class="f-label" for="gain-max">Max (g)</label>
+          <input type="text" inputmode="numeric" class="f-input" id="gain-max" value="${weekGoal().max}" onkeydown="if(event.key==='Enter')saveWeekGoal()">
+        </div>
+        <button class="btn btn-primary" style="width:auto;padding:0 16px" onclick="saveWeekGoal()">Salva</button>
+      </div>
+    </div>` : ''}
+
+    ${on ? `
+    <div class="card" style="margin-bottom:14px">
       <div style="font-size:15px;font-weight:700;margin-bottom:4px">✨ Sintesi delle note con Gemini</div>
       <div style="font-size:12px;color:var(--muted);line-height:1.5;margin-bottom:10px">
         Facoltativa. Con una chiave API gratuita di Google Gemini il riepilogo giornaliero delle <b>Poppate</b> riassume
@@ -4858,6 +4885,19 @@ async function toggleBaby(on) {
   if (S.screen === 'settings') renderSettings();
 }
 
+function saveWeekGoal() {
+  const [a, b] = ['gain-min','gain-max'].map(id => document.getElementById(id).value.trim());
+  const ok = v => /^\d{1,4}$/.test(v) && Number(v) > 0;
+  if (a || b) {
+    if (!ok(a) || !ok(b)) { toast('Inserisci minimo e massimo in grammi (es. 125 e 150)', 'err'); return; }
+    if (Number(a) > Number(b)) { toast('Il minimo non può superare il massimo', 'err'); return; }
+  }
+  setPref('gain_min', a);
+  setPref('gain_max', b);
+  renderSettings();
+  const g = weekGoal();
+  toast(`Obiettivo: ${g.min}–${g.max} g a settimana`, 'ok');
+}
 function saveBabyPref(key, val) {
   setPref(key, val);
   toast('Salvato', 'ok');
