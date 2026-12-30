@@ -42,7 +42,7 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   based on the target screen (`BABY_SCREENS`), except for `settings`. The baby section is opt-in from the
   Settings screen (`renderSettings`, ⚙️ in the app bar) — `babyOn()`, `babyName()`, `babySex()` (`M`/`F`; `F` adds
   `body.girl` → pink theme and "BimbaSalute" title, unset/`M` = blue), `babyBirth()` and `medList()` read `S.prefs`.
-- **Sheet preferences** — baby on/off, name, sex, birth date and medicine list live in the sheet itself, tab
+- **Sheet preferences** — baby on/off, name, sex, birth date, medicine list and weekly weight-gain goal live in the sheet itself, tab
   `Impostazioni` (`PREFS_HEADERS`: `Impostazione, Valore, Chiave`; keys in `PREF_DEFS`; gid `ms_pgid`), so everyone
   using the same file shares them and each file (e.g. a second child) has its own. `setPref()` updates `S.prefs`,
   the per-sheet cache `ms_prefs:<sid>` and calls `pushPrefs()` (rewrites the whole block; on failure
@@ -159,6 +159,10 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   variation ("dalla nascita", hero, per-place cards in `growthWeightSection()`) is computed from it or from the previous weight
   at the same place. Each series with ≥3 weights on different days gets a dashed least-squares trend line (`linTrend()`,
   own weights only, shown as g/giorno).
+  Each place card also shows the weight change over the 7 days ending at that place's last weight (`weekGain()`/`weekGainHtml()`: same scale only,
+  the weight 7 days before is interpolated and marked "≈ … stima" when missing) against the paediatrician's weekly goal `weekGoal()` (sheet prefs
+  `gain_min`/`gain_max`, edited in Settings via `saveWeekGoal()`; missing/invalid → `WEEK_GAIN_DEF`, 125–150 g);
+  no comparison when the weights span less than 7 days or the baseline is the birth weight.
   ✏️ opens `editGrowth()` in `#edit-modal` (`saveEditGrowth()` → `updateRowById`); `readGrowthForm(prefix)` validates both forms. The first entry of `NAV.bimbo` (`BABY_HOME`, Poppate) is the
   baby section's landing screen. Weight input > 100 is treated as grams. Baby tabs are created/loaded
   by `loadBaby()` only when the section is enabled; its errors never block the app.
