@@ -159,6 +159,9 @@ bottom. It's ~2400 lines, no modules, no framework — just a hand-rolled SPA ro
   variation ("dalla nascita", hero, per-place cards in `growthWeightSection()`) is computed from it or from the previous weight
   at the same place. Each series with ≥3 weights on different days gets a dashed least-squares trend line (`linTrend()`,
   own weights only, shown as g/giorno).
+  Each place card also shows the weight change over the 7 days ending at that place's last weight (`weekGain()`/`weekGainHtml()`: same scale only,
+  the weight 7 days before is interpolated and marked "≈ … stima" when missing) against the paediatrician's weekly goal `WEEK_GAIN` (125–150 g);
+  no comparison when the weights span less than 7 days or the baseline is the birth weight.
   ✏️ opens `editGrowth()` in `#edit-modal` (`saveEditGrowth()` → `updateRowById`); `readGrowthForm(prefix)` validates both forms. The first entry of `NAV.bimbo` (`BABY_HOME`, Poppate) is the
   baby section's landing screen. Weight input > 100 is treated as grams. Baby tabs are created/loaded
   by `loadBaby()` only when the section is enabled; its errors never block the app.

@@ -363,6 +363,9 @@ body.baby.girl { --mauve:#F2B3C9; --mauve-dk:#C25B84; }   /* bimba: rosa */
 .gp-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:13px; font-weight:700; color:var(--ink); }
 .gp-head b { font-size:15px; color:var(--gp,#9B8B96); }
 .gp-sub  { font-size:11px; color:var(--muted); margin-top:3px; line-height:1.5; }
+.gp-week { font-size:13px; color:var(--ink); background:rgba(0,0,0,.04); border-radius:8px; padding:6px 9px; margin-top:6px; }
+.gp-week small { display:block; font-size:11px; color:var(--muted); margin-top:1px; }
+.gp-week.ok { background:#E6F2E8; } .gp-week.low { background:#FCEBD9; } .gp-week.high { background:#E6EEF6; }
 .place-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
 .place-btn { display:flex; flex-direction:column; align-items:center; gap:2px; padding:8px 2px; border-radius:12px;
   border:1.5px solid var(--border); background:var(--input); font:inherit; font-size:11px; font-weight:700; color:var(--ink); cursor:pointer; }
@@ -2298,6 +2301,36 @@ function linTrend(pts) {
   const slope = pts.reduce((a,p) => a + (p.x-mx)*(p.y-my), 0) / sxx;
   return { slope, at: x => my + slope * (x - mx), x0: pts[0].x, x1: pts[n-1].x };
 }
+// Aumento settimanale di peso indicato dalla pediatra (grammi in 7 giorni)
+const WEEK_GAIN = { min:125, max:150 };
+// Variazione negli ultimi 7 giorni di una serie (stessa bilancia), contati dalla sua ultima pesata.
+// Se 7 giorni prima non c'è una pesata, il peso di quel giorno è stimato tra le due vicine (est);
+// se le pesate coprono meno di 7 giorni dà la variazione disponibile (days < 7).
+function weekGain(xy) {
+  const l = xy[xy.length-1], t = l.x - 7;
+  const a = xy.filter(p => p.x <= t).pop();
+  if (!a) {
+    const f = xy[0], days = l.x - f.x;
+    return days > 0 ? { g: Math.round((l.y - f.y) * 1000), days, from: f.x, to: l.x, base: f.x } : null;
+  }
+  const b = xy.find(p => p.x > t);
+  const y = a.x === t ? a.y : a.y + (b.y - a.y) * (t - a.x) / (b.x - a.x);
+  return { g: Math.round((l.y - y) * 1000), days: 7, from: t, to: l.x, base: a.x, est: a.x !== t };
+}
+function weekGainHtml(s, birth) {
+  const w = weekGain(s.xy);
+  if (!w) return '';
+  const range = `${fmtShort(growthIso(w.from))} – ${fmtShort(growthIso(w.to))}`;
+  const goal = `obiettivo ${WEEK_GAIN.min}–${WEEK_GAIN.max} g a settimana`;
+  const line = (txt, cls, note) => `<div class="gp-week ${cls}">${txt}<small>${note}</small></div>`;
+  if (w.days < 7) return line(`Ultimi ${w.days} gg: <b>${fmtGDiff(w.g)}</b>`, '', `${range} · servono 7 gg di pesate qui per il confronto con l'${goal}`);
+  const est = w.est ? ' · stima: nessuna pesata qui 7 gg prima' : '';
+  // con la pesata della nascita di mezzo c'è il calo dei primi giorni: niente confronto
+  if (birth && s.key === 'ospedale' && w.base === growthDay(birth.date))
+    return line(`Ultimi 7 gg: <b>${w.est ? '≈' : ''}${fmtGDiff(w.g)}</b>`, '', `${range}${est} · parte dalla nascita, non confrontato con l'obiettivo`);
+  const [cls, txt] = w.g < WEEK_GAIN.min ? ['low', "⚠️ sotto l'obiettivo"] : w.g > WEEK_GAIN.max ? ['high', "↑ sopra l'obiettivo"] : ['ok', "✓ nell'obiettivo"];
+  return line(`Ultimi 7 gg: <b>${w.est ? '≈' : ''}${fmtGDiff(w.g)}</b> · ${txt}`, cls, `${range} · ${goal}${est}`);
+}
 function growthWeightSeries() {
   const pesoD = S.growth.filter(r => r.peso != null);
   const birth = pesoD.find(r => r.luogo === 'ospedale') || null;
@@ -2932,6 +2965,7 @@ function growthWeightSection(WS) {
     if (s.key === 'ospedale' && s.pts.length === 1 && s.last === birth) subs.push('Peso alla nascita: riferimento per tutte le serie');
     return `<div class="gp-row" style="--gp:${s.color}">
       <div class="gp-head"><span>${placeIco(s.key)} ${placeName(s.key)} · ${fmtShort(s.last.date)}</span><b>${fmtKg(s.last.peso)} kg</b></div>
+      ${weekGainHtml(s, birth)}
       ${subs.length ? `<div class="gp-sub">${subs.join('<br>')}</div>` : ''}
     </div>`;
   }).join('');
